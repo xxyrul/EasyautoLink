@@ -19,6 +19,7 @@ object AppSettings {
     enum class AaFillMode { FIT, FILL }
     enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
     enum class NightModePreference { AUTO, DAY, NIGHT }
+    enum class UpdateFrequency { DAILY, WEEKLY, OFF }
 
     private fun prefs(context: Context) =
         PreferenceManager.getDefaultSharedPreferences(context)
@@ -174,7 +175,73 @@ object AppSettings {
         }
 
     fun updateAutoCheck(context: Context): Boolean =
-        prefs(context).getBoolean("update_auto_check", true)
+        updateFrequency(context) != UpdateFrequency.OFF && prefs(context).getBoolean("update_auto_check", true)
+
+    fun updateFrequency(context: Context): UpdateFrequency =
+        when (prefs(context).getString("update_frequency", null)) {
+            "weekly" -> UpdateFrequency.WEEKLY
+            "off" -> UpdateFrequency.OFF
+            "daily" -> UpdateFrequency.DAILY
+            else -> if (prefs(context).getBoolean("update_auto_check", true)) UpdateFrequency.DAILY else UpdateFrequency.OFF
+        }
+
+    fun setUpdateFrequency(context: Context, frequency: UpdateFrequency) = prefs(context).edit()
+        .putString(
+            "update_frequency",
+            when (frequency) {
+                UpdateFrequency.DAILY -> "daily"
+                UpdateFrequency.WEEKLY -> "weekly"
+                UpdateFrequency.OFF -> "off"
+            },
+        )
+        .putBoolean("update_auto_check", frequency != UpdateFrequency.OFF)
+        .apply()
+
+    fun updateWifiOnly(context: Context): Boolean =
+        prefs(context).getBoolean("update_wifi_only", true)
+
+    fun setUpdateWifiOnly(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("update_wifi_only", enabled).apply()
+
+    fun updateBetaChannel(context: Context): Boolean =
+        prefs(context).getBoolean("update_beta_channel", false)
+
+    fun setUpdateBetaChannel(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("update_beta_channel", enabled).apply()
+
+    fun updateNotifyEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("update_notify_enabled", true)
+
+    fun setUpdateNotifyEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("update_notify_enabled", enabled).apply()
+
+    fun lastUpdateCheckAt(context: Context): Long =
+        prefs(context).getLong("update_last_check_at", 0L)
+
+    fun setLastUpdateCheckAt(context: Context, atMs: Long) =
+        prefs(context).edit().putLong("update_last_check_at", atMs).apply()
+
+    fun lastSeenVersionCode(context: Context): Int =
+        prefs(context).getInt("update_last_seen_version_code", 0)
+
+    fun setLastSeenVersionCode(context: Context, code: Int) =
+        prefs(context).edit().putInt("update_last_seen_version_code", code).apply()
+
+    fun pendingWhatsNewVersion(context: Context): String? =
+        prefs(context).getString("update_pending_whats_new_version", null)
+
+    fun pendingWhatsNewNotes(context: Context): String? =
+        prefs(context).getString("update_pending_whats_new_notes", null)
+
+    fun setPendingWhatsNew(context: Context, version: String, notes: String) = prefs(context).edit()
+        .putString("update_pending_whats_new_version", version)
+        .putString("update_pending_whats_new_notes", notes)
+        .apply()
+
+    fun clearPendingWhatsNew(context: Context) = prefs(context).edit()
+        .remove("update_pending_whats_new_version")
+        .remove("update_pending_whats_new_notes")
+        .apply()
 
     fun setVideoDownscale720p(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("video_downscale_720p", enabled).apply()

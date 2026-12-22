@@ -73,7 +73,11 @@ class SettingsActivity : AppCompatActivity() {
                 true
             }
             findPreference<Preference>("check_for_updates_now")?.setOnPreferenceClickListener {
-                dev.caraalink.update.UpdateChecker.checkNow(requireContext(), manual = true)
+                startActivity(
+                    Intent(requireContext(), dev.caraalink.MainActivity::class.java)
+                        .putExtra(dev.caraalink.MainActivity.EXTRA_OPEN_SCREEN, "updates")
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
                 true
             }
         }

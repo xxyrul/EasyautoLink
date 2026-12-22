@@ -19,14 +19,20 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.caraalink.aa.AaSessionProbe
 import dev.caraalink.aa.AaTlsReceiver
 import dev.caraalink.aa.AaVersionProbe
+import dev.caraalink.service.LiveUpdateNotification
 import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.ui.AboutScreen
@@ -35,10 +41,15 @@ import dev.caraalink.ui.HomeScreen
 import dev.caraalink.ui.NearbyCarsScreen
 import dev.caraalink.ui.SettingsScreen
 import dev.caraalink.ui.SetupScreen
+import dev.caraalink.ui.SoftwareUpdateScreen
+import dev.caraalink.ui.WhatsNewSheet
+import dev.caraalink.ui.rememberBtPicker
 import dev.caraalink.ui.theme.EasyautoLinkTheme
 import dev.caraalink.ui.theme.ExpressiveMotion
 import dev.caraalink.ui.theme.LocalIsDarkTheme
 import dev.caraalink.update.UpdateChecker
+import dev.caraalink.update.UpdateManager
+import dev.caraalink.wireless.CarBluetoothManager
 
 enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT, NEARBY, UPDATES }
 
@@ -50,6 +61,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_SCREEN = "open_screen"
     }
 
+    private var pendingScreen by mutableStateOf<Screen?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -60,6 +73,25 @@ class MainActivity : ComponentActivity() {
         UpdateChecker.checkIfDue(this)
         maybeAutoStartOnAttach(intent, recreated = savedInstanceState != null)
         maybeStartAaTls(intent)
+
+        // Fresh install seeds lastSeenVersionCode without showing a changelog sheet.
+        val lastSeen = AppSettings.lastSeenVersionCode(this)
+        val initialWhatsNew: Pair<String, String>? = when {
+            lastSeen == 0 -> {
+                AppSettings.setLastSeenVersionCode(this, BuildConfig.VERSION_CODE)
+                null
+            }
+            lastSeen < BuildConfig.VERSION_CODE -> {
+                val notes = AppSettings.pendingWhatsNewNotes(this)
+                val version = AppSettings.pendingWhatsNewVersion(this) ?: BuildConfig.VERSION_NAME
+                if (!notes.isNullOrBlank()) version to notes else {
+                    AppSettings.setLastSeenVersionCode(this, BuildConfig.VERSION_CODE)
+                    null
+                }
+            }
+            else -> null
+        }
+
         val requestedUpdates = intent?.getStringExtra(EXTRA_OPEN_SCREEN) == "updates"
         val firstScreen = when {
             requestedUpdates -> Screen.UPDATES
@@ -90,6 +122,17 @@ class MainActivity : ComponentActivity() {
                 var screen by rememberSaveable { mutableStateOf(firstScreen) }
                 var fromSettings by rememberSaveable { mutableStateOf(false) }
                 var nearbyFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
+                var whatsNew by remember { mutableStateOf(initialWhatsNew) }
+                val hasUpdate by UpdateManager.hasAvailableUpdate.collectAsState()
+
+                LaunchedEffect(pendingScreen) {
+                    pendingScreen?.let { target ->
+                        if (target == Screen.UPDATES) fromSettings = screen == Screen.SETTINGS
+                        screen = target
+                        pendingScreen = null
+                    }
+                }
+
                 val back = {
                     screen = when {
                         screen == Screen.NEARBY -> nearbyFrom
@@ -104,18 +147,18 @@ class MainActivity : ComponentActivity() {
                 var btAutoStart by remember { mutableStateOf(AppSettings.btAutoStartEnabled(this@MainActivity)) }
                 var btCarName by remember { mutableStateOf(AppSettings.btCarName(this@MainActivity)) }
                 var batteryRestricted by remember {
-                    mutableStateOf(!dev.caraalink.wireless.CarBluetoothManager.isBatteryUnrestricted(this@MainActivity))
+                    mutableStateOf(!CarBluetoothManager.isBatteryUnrestricted(this@MainActivity))
                 }
                 var liveUpdatesSub by remember {
-                    mutableStateOf(dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity))
+                    mutableStateOf(LiveUpdateNotification.settingsSubtitle(this@MainActivity))
                 }
 
-                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                val lifecycleOwner = LocalLifecycleOwner.current
                 DisposableEffect(lifecycleOwner) {
-                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                            batteryRestricted = !dev.caraalink.wireless.CarBluetoothManager.isBatteryUnrestricted(this@MainActivity)
-                            liveUpdatesSub = dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity)
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            batteryRestricted = !CarBluetoothManager.isBatteryUnrestricted(this@MainActivity)
+                            liveUpdatesSub = LiveUpdateNotification.settingsSubtitle(this@MainActivity)
                             btAutoStart = AppSettings.btAutoStartEnabled(this@MainActivity)
                             btCarName = AppSettings.btCarName(this@MainActivity)
                         }
@@ -124,7 +167,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                 }
 
-                val btPicker = dev.caraalink.ui.rememberBtPicker { name, _ ->
+                val btPicker = rememberBtPicker { name, _ ->
                     btCarName = name
                     btAutoStart = true
                 }
@@ -133,13 +176,13 @@ class MainActivity : ComponentActivity() {
                     btAutoStart = enabled
                     val addr = AppSettings.btCarAddress(this@MainActivity)
                     if (enabled && addr != null) {
-                        dev.caraalink.wireless.CarBluetoothManager.startObserving(this@MainActivity, addr)
+                        CarBluetoothManager.startObserving(this@MainActivity, addr)
                     } else if (!enabled && addr != null) {
-                        dev.caraalink.wireless.CarBluetoothManager.stopObserving(this@MainActivity, addr)
+                        CarBluetoothManager.stopObserving(this@MainActivity, addr)
                     }
                 }
                 val openBattery: () -> Unit = {
-                    dev.caraalink.wireless.CarBluetoothManager.openBatteryOptimizationSettings(this@MainActivity)
+                    CarBluetoothManager.openBatteryOptimizationSettings(this@MainActivity)
                 }
 
                 AnimatedContent(
@@ -165,6 +208,7 @@ class MainActivity : ComponentActivity() {
                         Screen.HOME -> HomeScreen(
                             onOpenSettings = { screen = Screen.SETTINGS },
                             onOpenNearby = { openNearby(Screen.HOME) },
+                            hasUpdate = hasUpdate,
                         )
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = back,
@@ -173,8 +217,9 @@ class MainActivity : ComponentActivity() {
                             onOpenNearby = { openNearby(Screen.SETTINGS) },
                             onOpenUpdates = { fromSettings = true; screen = Screen.UPDATES },
                             onThemeChanged = reloadTheme,
+                            updateBadgeCount = if (hasUpdate) 1 else 0,
                             liveUpdatesSubtitle = liveUpdatesSub,
-                            onOpenLiveUpdates = { dev.caraalink.service.LiveUpdateNotification.openPromotionSettings(this@MainActivity) },
+                            onOpenLiveUpdates = { LiveUpdateNotification.openPromotionSettings(this@MainActivity) },
                             btAutoStartEnabled = btAutoStart,
                             btCarName = btCarName,
                             onToggleBtAutoStart = toggleBt,
@@ -185,10 +230,22 @@ class MainActivity : ComponentActivity() {
                         Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
                         Screen.ABOUT -> AboutScreen(onBack = back)
                         Screen.NEARBY -> NearbyCarsScreen(onBack = back, onConnecting = { screen = Screen.HOME })
-                        Screen.UPDATES -> AboutScreen(onBack = back) // Replaced with SoftwareUpdateScreen in Phase 8.
+                        Screen.UPDATES -> SoftwareUpdateScreen(onBack = back)
                     }
                 }
                 btPicker.dialog()
+
+                whatsNew?.let { (ver, notes) ->
+                    WhatsNewSheet(
+                        version = ver,
+                        notes = notes,
+                        onDismiss = {
+                            AppSettings.setLastSeenVersionCode(this@MainActivity, BuildConfig.VERSION_CODE)
+                            AppSettings.clearPendingWhatsNew(this@MainActivity)
+                            whatsNew = null
+                        },
+                    )
+                }
             }
         }
     }
@@ -290,6 +347,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         Log.i(TAG, "onNewIntent: action=${intent.action}")
+        if (intent.getStringExtra(EXTRA_OPEN_SCREEN) == "updates") {
+            pendingScreen = Screen.UPDATES
+        }
         maybeAutoStartOnAttach(intent)
         maybeStartAaTls(intent)
     }
