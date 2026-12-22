@@ -10,67 +10,74 @@ import android.os.Bundle
 import android.util.TypedValue
 import android.view.Display
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import dev.caraalink.R
 
-enum class CarScreen { WAITING, STARTING, NOT_RESPONDING, CLOSED, SUPPORT }
+enum class CarScreen { WAITING, STARTING, NOT_RESPONDING, CLOSED }
 
-/** Full-screen car message shown whenever Android Auto isn't on the car screen. */
+/** Full-screen driving-safe car message shown whenever Android Auto isn't on the car screen. */
 class CarStatusPresentation(
     context: Context,
     display: Display,
     private val screen: CarScreen,
     private val onOpenAa: () -> Unit,
-    /** Which payment the support page shows; Developer tools overrides it to capture both. */
-    private val egypt: Boolean = dev.caraalink.support.SupportAsk.inEgypt(context),
 ) : Presentation(context, display) {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (screen == CarScreen.SUPPORT) {
-            setContentView(supportPage())
-            return
-        }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(48), dp(32), dp(48), dp(32))
+            setPadding(dp(48), dp(36), dp(48), dp(36))
         }
         val title = when (screen) {
             CarScreen.WAITING -> R.string.car_waiting_title
             CarScreen.STARTING -> R.string.car_starting
             CarScreen.NOT_RESPONDING -> R.string.car_not_responding_title
             CarScreen.CLOSED -> R.string.car_closed_title
-            CarScreen.SUPPORT -> R.string.support_if_helped
         }
-        // Amber when the driver has to act, as on the phone.
         val needsDriver = screen == CarScreen.WAITING || screen == CarScreen.NOT_RESPONDING
-        column.addView(text(title, 30f, if (needsDriver) AMBER else TEXT, bold = true))
+
+        column.addView(text(R.string.app_name, 14f, ACCENT, bold = true).apply {
+            letterSpacing = 0.08f
+            layoutParams = spaced(top = 0)
+        })
+        column.addView(text(title, 32f, if (needsDriver) AMBER else TEXT, bold = true), spaced(top = dp(12)))
         when (screen) {
             CarScreen.WAITING -> {
-                column.addView(text(R.string.car_waiting_body, 18f, MUTED))
+                column.addView(text(R.string.car_waiting_body, 19f, MUTED))
                 column.addView(menuHint(R.string.menu_start_server))
             }
             CarScreen.NOT_RESPONDING -> {
-                column.addView(text(R.string.car_not_responding_body, 18f, MUTED))
+                column.addView(text(R.string.car_not_responding_body, 19f, MUTED))
                 column.addView(menuHint(R.string.menu_stop_server, R.string.menu_start_server))
             }
             CarScreen.STARTING -> column.addView(
                 ProgressBar(context).apply { indeterminateTintList = ColorStateList.valueOf(ACCENT) },
-                spaced(dp(48), dp(48)),
+                spaced(dp(52), dp(52), top = dp(24)),
             )
-            CarScreen.CLOSED -> column.addView(openButton(), spaced())
-            CarScreen.SUPPORT -> Unit
+            CarScreen.CLOSED -> column.addView(openButton(), spaced(top = dp(24)))
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(36), dp(28), dp(36), dp(28))
+            background = GradientDrawable().apply {
+                setColor(SURFACE)
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), BORDER)
+            }
+            addView(column)
         }
         setContentView(FrameLayout(context).apply {
             setBackgroundColor(BACKGROUND)
-            addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            setPadding(dp(32), dp(24), dp(32), dp(24))
+            addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         })
     }
 
@@ -83,12 +90,12 @@ class CarStatusPresentation(
         layoutParams = spaced()
     }
 
-    /** The ⋮ button followed by the menu item(s) to tap, highlighted. */
+    /** The menu button followed by the menu item(s) to tap, highlighted. */
     private fun menuHint(vararg items: Int) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         layoutParams = spaced(top = dp(24))
-        addView(chip("⋮", Color.WHITE, SURFACE))
+        addView(chip("⋮", TEXT, TRACK))
         for (item in items) {
             addView(arrow())
             addView(chip(context.getString(item), ACCENT, HIGHLIGHT))
@@ -100,82 +107,24 @@ class CarStatusPresentation(
         textSize = 18f
         setTextColor(fg)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(18), dp(10), dp(18), dp(10))
-        background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(12).toFloat() }
+        setPadding(dp(20), dp(12), dp(20), dp(12))
+        background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(16).toFloat() }
     }
 
     private fun arrow() = TextView(context).apply {
-        text = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) "←" else "→"
+        text = "→"
         textSize = 20f
         setTextColor(MUTED)
         setPadding(dp(12), 0, dp(12), 0)
     }
 
-    /** Monthly support page: Arabic text on the right, the two QR codes on the left. */
-    private fun supportPage(): View {
-        val words = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            addView(text(R.string.support_if_helped, 30f, TEXT, bold = true))
-            addView(text(R.string.car_support_line, 20f, MUTED))
-            addView(openButton(R.string.car_support_open_aa), spaced(top = dp(28)))
-        }
-        val codes = if (egypt) instapayCard() else paypalCard()
-        // Portrait car screens are too narrow for text beside the codes, so stack them.
-        val portrait = context.resources.displayMetrics.run { heightPixels > widthPixels }
-        val row = LinearLayout(context).apply {
-            orientation = if (portrait) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(32), dp(24), dp(32), dp(24))
-            if (portrait) {
-                addView(words)
-                addView(codes, spaced(top = dp(40)))
-            } else {
-                addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(codes)
-            }
-        }
-        return FrameLayout(context).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(BACKGROUND)
-            addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        }
-    }
-
-    /** InstaPay's own QR card for alimorgangranite@instapay: its logo, handle and signed link. */
-    private fun instapayCard() = ImageView(context).apply {
-        setImageResource(R.drawable.instapay_card)
-        adjustViewBounds = true
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(CARD_DP))
-        background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat() }
-        clipToOutline = true
-    }
-
-    /** A white card in the same style: PayPal's logo, the paypal.me QR code and the link. */
-    private fun paypalCard() = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        setPadding(dp(20), dp(18), dp(20), dp(16))
-        background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(14).toFloat() }
-        addView(ImageView(context).apply { setImageResource(R.drawable.paypal_logo); adjustViewBounds = true },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(30)))
-        addView(ImageView(context).apply { setImageResource(R.drawable.qr_paypal) },
-            LinearLayout.LayoutParams(dp(QR_DP), dp(QR_DP)).apply { topMargin = dp(10) })
-        addView(TextView(context).apply {
-            text = "paypal.me/alimorgaan"
-            textSize = 15f
-            setTextColor(Color.parseColor("#1E2A3A"))
-            typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-    }
-
     private fun openButton(label: Int = R.string.car_open_aa) = TextView(context).apply {
         setText(label)
-        textSize = 22f
-        setTextColor(Color.WHITE)
+        textSize = 21f
+        setTextColor(ON_ACCENT)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dp(40), dp(18), dp(40), dp(18))
-        background = GradientDrawable().apply { setColor(BRAND); cornerRadius = dp(40).toFloat() }
+        setPadding(dp(44), dp(18), dp(44), dp(18))
+        background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(40).toFloat() }
         isClickable = true
         setOnClickListener { onOpenAa() }
     }
@@ -188,17 +137,15 @@ class CarStatusPresentation(
     ).toInt()
 
     private companion object {
-        // The phone's O21 dashboard palette (ui/theme/Theme.kt Dash).
-        val BACKGROUND = Color.parseColor("#0A0E12")
-        val SURFACE = Color.parseColor("#121A20")
-        val HIGHLIGHT = Color.parseColor("#0F2A2E")
-        val ACCENT = Color.parseColor("#5EEAD4")
-        val BRAND = Color.parseColor("#0D9488")
+        val BACKGROUND = Color.parseColor("#0B0F12")
+        val SURFACE = Color.parseColor("#141A1E")
+        val BORDER = Color.parseColor("#222D33")
+        val TRACK = Color.parseColor("#1C272D")
+        val HIGHLIGHT = Color.parseColor("#103330")
+        val ACCENT = Color.parseColor("#2DD4BF")
+        val ON_ACCENT = Color.parseColor("#042320")
         val MUTED = Color.parseColor("#8AA3A8")
-        val TEXT = Color.parseColor("#E8F1F2")
+        val TEXT = Color.parseColor("#EAF2F3")
         val AMBER = Color.parseColor("#FBBF24")
-        // About 5 car pixels per QR module, so a phone camera picks it up from the passenger seat.
-        const val QR_DP = 200
-        const val CARD_DP = 360
     }
 }
