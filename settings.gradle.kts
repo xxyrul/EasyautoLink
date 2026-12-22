@@ -12,6 +12,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CarAALink"
+rootProject.name = "EasyautoLink"
 include(":app")
 include(":protocol")

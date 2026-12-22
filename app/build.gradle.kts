@@ -20,11 +20,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "io.github.alimorgaan.aabridge"
+        applicationId = "io.github.xxyrul.easyautolink"
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.3.2"
+        versionCode = 10
+        versionName = "2.0.0"
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
     }
 

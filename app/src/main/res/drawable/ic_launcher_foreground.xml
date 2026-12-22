@@ -4,17 +4,30 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- The bridge mark from docs/logo.svg, centred in the adaptive-icon safe zone. -->
+    <!-- EasyautoLink mark: diagonal chain link paired with a minimalist car silhouette, centered in adaptive safe zone. -->
     <group
-        android:scaleX="0.45"
-        android:scaleY="0.45"
-        android:translateX="12.6"
-        android:translateY="19.15">
+        android:translateX="22"
+        android:translateY="22">
         <path
-            android:pathData="M32,102 H152 M44,102 Q92,4 140,102 M68,102 V65 M92,102 V53 M116,102 V65"
+            android:pathData="M36,34 L28,42 C23.6,46.4 16.4,46.4 12,42 C7.6,37.6 7.6,30.4 12,26 L24,14 C28.4,9.6 35.6,9.6 40,14 C42.4,16.4 43.4,19.6 43.1,22.8"
             android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="12"
+            android:strokeWidth="6.2"
             android:strokeLineCap="round"
             android:strokeLineJoin="round" />
+        <path
+            android:pathData="M24,33 L35,22"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.8"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M25,18 L34,9 C38.4,4.6 45.6,4.6 50,9 C54.4,13.4 54.4,20.6 50,25 L46,29"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="6.2"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M34,36 L52,36 C54.4,36 56.5,37.4 57.4,39.6 L59.4,44.6 C61.2,45.3 62.5,47.0 62.5,49.0 L62.5,57.5 C62.5,59.1 61.2,60.4 59.6,60.4 L57.4,60.4 C55.8,60.4 54.5,59.1 54.5,57.5 L54.5,55.8 L31.5,55.8 L31.5,57.5 C31.5,59.1 30.2,60.4 28.6,60.4 L26.4,60.4 C24.8,60.4 23.5,59.1 23.5,57.5 L23.5,49.0 C23.5,47.0 24.8,45.3 26.6,44.6 L28.6,39.6 C29.5,37.4 31.6,36 34,36 Z M33.5,40.2 C32.7,40.2 32.0,40.7 31.7,41.5 L30.2,45.0 L55.8,45.0 L54.3,41.5 C54.0,40.7 53.3,40.2 52.5,40.2 Z M30.5,48.5 A2.6,2.6 0 1,0 30.5,53.7 A2.6,2.6 0 1,0 30.5,48.5 Z M55.5,48.5 A2.6,2.6 0 1,0 55.5,53.7 A2.6,2.6 0 1,0 55.5,48.5 Z" />
     </group>
 </vector>
