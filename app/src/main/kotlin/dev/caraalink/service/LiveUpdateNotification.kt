@@ -235,16 +235,16 @@ object LiveUpdateNotification {
 
         if (model.showOpenAa && openAaIntent != null) {
             builder.addAction(
-                Notification.Action.Builder(null, context.getString(R.string.notif_open_aa), openAaIntent).build(),
+                Notification.Action.Builder(null as android.graphics.drawable.Icon?, context.getString(R.string.notif_open_aa), openAaIntent).build(),
             )
         }
         if (model.showRetry && retryIntent != null) {
             builder.addAction(
-                Notification.Action.Builder(null, context.getString(R.string.fgs_retry), retryIntent).build(),
+                Notification.Action.Builder(null as android.graphics.drawable.Icon?, context.getString(R.string.fgs_retry), retryIntent).build(),
             )
         }
         builder.addAction(
-            Notification.Action.Builder(null, context.getString(R.string.fgs_stop), stopIntent).build(),
+            Notification.Action.Builder(null as android.graphics.drawable.Icon?, context.getString(R.string.fgs_stop), stopIntent).build(),
         )
         return builder.build()
     }

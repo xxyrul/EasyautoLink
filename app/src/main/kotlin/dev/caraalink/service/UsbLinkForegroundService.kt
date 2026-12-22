@@ -1,7 +1,6 @@
 package dev.caraalink.service
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -87,6 +86,8 @@ class UsbLinkForegroundService : Service() {
     private var wirelessTimeout: Runnable? = null
     private var reconnectUntil = 0L
     @Volatile private var serverRunningCache = true
+    @Volatile private var lastServerCheckMs = 0L
+    private val checkingServer = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val stateListener: (ConnectionSnapshot) -> Unit = {
         updateNotification(it)
@@ -709,9 +710,26 @@ class UsbLinkForegroundService : Service() {
 
     private fun updateNotification(snapshot: ConnectionSnapshot) {
         maybeScheduleReconnect(snapshot)
-        Thread({
-            serverRunningCache = dev.caraalink.aa.AndroidAutoServer.isRunning()
-        }, "aa-server-check").start()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastServerCheckMs >= 2_000L && checkingServer.compareAndSet(false, true)) {
+            lastServerCheckMs = now
+            Thread({
+                try {
+                    val running = dev.caraalink.aa.AndroidAutoServer.isRunning()
+                    if (running != serverRunningCache) {
+                        serverRunningCache = running
+                        handler.post {
+                            if (!stopping) {
+                                val manager = getSystemService(NotificationManager::class.java)
+                                manager.notify(NOTIFICATION_ID, buildNotification(ConnectionStateHolder.snapshot))
+                            }
+                        }
+                    }
+                } finally {
+                    checkingServer.set(false)
+                }
+            }, "aa-server-check").start()
+        }
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, buildNotification(snapshot))
     }
