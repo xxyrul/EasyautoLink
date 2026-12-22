@@ -13,9 +13,13 @@ import kotlin.math.sin
 /** Day/night for AA's night-mode sensor, from the sun's position at the phone's last known location. */
 object NightMode {
 
-    /** Null when there's no location, so nothing is sent and AA keeps its own default. */
-    fun current(context: Context): Boolean? =
-        lastLocation(context)?.let { isNight(it.latitude, it.longitude, System.currentTimeMillis()) }
+    /** Null when there's no location in AUTO mode, so nothing is sent and AA keeps its own default. */
+    fun current(context: Context): Boolean? = when (dev.caraalink.settings.AppSettings.nightModePreference(context)) {
+        dev.caraalink.settings.AppSettings.NightModePreference.DAY -> false
+        dev.caraalink.settings.AppSettings.NightModePreference.NIGHT -> true
+        dev.caraalink.settings.AppSettings.NightModePreference.AUTO ->
+            lastLocation(context)?.let { isNight(it.latitude, it.longitude, System.currentTimeMillis()) }
+    }
 
     private fun lastLocation(context: Context): Location? {
         if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

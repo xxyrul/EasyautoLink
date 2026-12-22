@@ -39,6 +39,8 @@ data class ConnectionSnapshot(
     val target: RememberedCar? = null,
     /** Android Auto's server takes connections but never answers until it is stopped and started. */
     val aaNotResponding: Boolean = false,
+    /** Epoch ms when the current streaming session began; 0 when disconnected. */
+    val connectedAtMs: Long = 0L,
 )
 
 /**

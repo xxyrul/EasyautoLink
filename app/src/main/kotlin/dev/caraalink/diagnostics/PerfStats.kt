@@ -41,6 +41,8 @@ private class FrameRateCounter {
 }
 
 object PerfStats {
+    data class VideoStats(val fps: Int, val mbps: Float, val droppedFrames: Long)
+
     private val mirror = FrameRateCounter()
     private val aa = FrameRateCounter()
     @Volatile var mirrorFramesDropped = 0L
@@ -50,6 +52,16 @@ object PerfStats {
 
     fun recordMirrorFrame(size: Int) = mirror.record(size)
     fun recordAaFrame(size: Int) = aa.record(size)
+
+    /** Snapshot for the Home screen Connection health card (prefers the outbound mirror stream). */
+    fun currentVideoStats(): VideoStats {
+        val active = if (mirror.fps > 0f) mirror else aa
+        return VideoStats(
+            fps = active.fps.toInt(),
+            mbps = active.kbps / 1000f,
+            droppedFrames = mirrorFramesDropped,
+        )
+    }
 
     fun summary(): String {
         val parts = mutableListOf<String>()

@@ -17,6 +17,8 @@ object AppSettings {
     enum class AaAudioRoute { BT_PREFERRED, DEVICE_ONLY, PHONE_DIRECT }
     enum class CarOrientation { AUTO, LANDSCAPE, PORTRAIT }
     enum class AaFillMode { FIT, FILL }
+    enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
+    enum class NightModePreference { AUTO, DAY, NIGHT }
 
     private fun prefs(context: Context) =
         PreferenceManager.getDefaultSharedPreferences(context)
@@ -173,4 +175,54 @@ object AppSettings {
 
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    fun setVideoDownscale720p(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("video_downscale_720p", enabled).apply()
+
+    fun setFrameRate(context: Context, fps: Int) =
+        prefs(context).edit().putString("video_frame_rate", fps.toString()).apply()
+
+    fun setDebugOverlay(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("debug_overlay", enabled).apply()
+
+    fun themeMode(context: Context): ThemeMode = when (prefs(context).getString("ui_theme_mode", "dark")) {
+        "system" -> ThemeMode.SYSTEM
+        "light" -> ThemeMode.LIGHT
+        "amoled" -> ThemeMode.AMOLED
+        else -> ThemeMode.DARK
+    }
+
+    fun setThemeMode(context: Context, mode: ThemeMode) = prefs(context).edit()
+        .putString(
+            "ui_theme_mode",
+            when (mode) {
+                ThemeMode.SYSTEM -> "system"
+                ThemeMode.LIGHT -> "light"
+                ThemeMode.DARK -> "dark"
+                ThemeMode.AMOLED -> "amoled"
+            },
+        ).apply()
+
+    fun dynamicColor(context: Context): Boolean =
+        prefs(context).getBoolean("ui_dynamic_color", false)
+
+    fun setDynamicColor(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("ui_dynamic_color", enabled).apply()
+
+    fun nightModePreference(context: Context): NightModePreference =
+        when (prefs(context).getString("aa_night_mode", "auto")) {
+            "day" -> NightModePreference.DAY
+            "night" -> NightModePreference.NIGHT
+            else -> NightModePreference.AUTO
+        }
+
+    fun setNightModePreference(context: Context, pref: NightModePreference) = prefs(context).edit()
+        .putString(
+            "aa_night_mode",
+            when (pref) {
+                NightModePreference.AUTO -> "auto"
+                NightModePreference.DAY -> "day"
+                NightModePreference.NIGHT -> "night"
+            },
+        ).apply()
 }

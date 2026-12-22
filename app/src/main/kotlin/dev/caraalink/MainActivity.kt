@@ -1,17 +1,27 @@
 package dev.caraalink
 
 import android.content.Intent
+import android.graphics.Color
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.caraalink.aa.AaSessionProbe
@@ -25,62 +35,105 @@ import dev.caraalink.ui.HomeScreen
 import dev.caraalink.ui.NearbyCarsScreen
 import dev.caraalink.ui.SettingsScreen
 import dev.caraalink.ui.SetupScreen
-import dev.caraalink.ui.theme.AaBridgeTheme
+import dev.caraalink.ui.theme.EasyautoLinkTheme
+import dev.caraalink.ui.theme.ExpressiveMotion
+import dev.caraalink.ui.theme.LocalIsDarkTheme
+import dev.caraalink.update.UpdateChecker
 
-enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT, NEARBY }
+enum class Screen { SETUP, HOME, SETTINGS, HELP, ABOUT, NEARBY, UPDATES }
 
 /** The phone app: one Compose activity; also where Android sends the car's USB attach. */
 class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
+        const val EXTRA_OPEN_SCREEN = "open_screen"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app is always dark, so the system bar icons stay light even in the phone's light mode.
-        enableEdgeToEdge(
-            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-        )
+        enableEdgeToEdge()
         Log.i(TAG, "onCreate: launch intent action=${intent?.action} extras=${intent?.extras}")
         dev.caraalink.diagnostics.CrashMarker.consumeLastCrash(this)?.let { summary ->
             Toast.makeText(this, "Restarted after a crash: $summary", Toast.LENGTH_LONG).show()
         }
-        dev.caraalink.update.UpdateChecker.checkIfDue(this)
+        UpdateChecker.checkIfDue(this)
         maybeAutoStartOnAttach(intent, recreated = savedInstanceState != null)
         maybeStartAaTls(intent)
-        carLaunchPending = launchedByCar(intent)
-        val firstScreen = if (AppSettings.setupComplete(this)) Screen.HOME else Screen.SETUP
+        val requestedUpdates = intent?.getStringExtra(EXTRA_OPEN_SCREEN) == "updates"
+        val firstScreen = when {
+            requestedUpdates -> Screen.UPDATES
+            AppSettings.setupComplete(this) -> Screen.HOME
+            else -> Screen.SETUP
+        }
+
         setContent {
-            AaBridgeTheme {
+            var themeMode by remember { mutableStateOf(AppSettings.themeMode(this)) }
+            var dynamicColor by remember { mutableStateOf(AppSettings.dynamicColor(this)) }
+            val reloadTheme = {
+                themeMode = AppSettings.themeMode(this)
+                dynamicColor = AppSettings.dynamicColor(this)
+            }
+
+            EasyautoLinkTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
+                val isDark = LocalIsDarkTheme.current
+                DisposableEffect(isDark) {
+                    val style = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                    onDispose {}
+                }
+
                 var screen by rememberSaveable { mutableStateOf(firstScreen) }
                 var fromSettings by rememberSaveable { mutableStateOf(false) }
                 var nearbyFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
                 val back = {
                     screen = when {
                         screen == Screen.NEARBY -> nearbyFrom
-                        fromSettings && (screen == Screen.HELP || screen == Screen.ABOUT) -> Screen.SETTINGS
+                        fromSettings && (screen == Screen.HELP || screen == Screen.ABOUT || screen == Screen.UPDATES) -> Screen.SETTINGS
                         else -> Screen.HOME
                     }
                     if (screen == Screen.HOME) fromSettings = false
                 }
                 val openNearby = { from: Screen -> nearbyFrom = from; screen = Screen.NEARBY }
                 BackHandler(enabled = screen != Screen.HOME && screen != Screen.SETUP) { back() }
-                when (screen) {
-                    Screen.SETUP -> SetupScreen(onDone = { screen = Screen.HOME }, onOpenNearby = { openNearby(Screen.SETUP) })
-                    Screen.HOME -> HomeScreen(
-                        onOpenSettings = { screen = Screen.SETTINGS },
-                        onOpenNearby = { openNearby(Screen.HOME) },
-                    )
-                    Screen.SETTINGS -> SettingsScreen(
-                        onBack = back,
-                        onHelp = { fromSettings = true; screen = Screen.HELP },
-                        onAbout = { fromSettings = true; screen = Screen.ABOUT },
-                    )
-                    Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
-                    Screen.ABOUT -> AboutScreen(onBack = back)
-                    Screen.NEARBY -> NearbyCarsScreen(onBack = back, onConnecting = { screen = Screen.HOME })
+
+                AnimatedContent(
+                    targetState = screen,
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        val slideIn = slideInHorizontally(ExpressiveMotion.defaultSpatial()) { w -> if (forward) w / 4 else -w / 4 }
+                        val slideOut = slideOutHorizontally(ExpressiveMotion.defaultSpatial()) { w -> if (forward) -w / 6 else w / 6 }
+                        (slideIn + fadeIn(ExpressiveMotion.defaultEffects())) togetherWith
+                            (slideOut + fadeOut(ExpressiveMotion.fastEffects()))
+                    },
+                    label = "screenTransition",
+                ) { active ->
+                    when (active) {
+                        Screen.SETUP -> SetupScreen(
+                            onDone = { screen = Screen.HOME },
+                            onOpenNearby = { openNearby(Screen.SETUP) },
+                        )
+                        Screen.HOME -> HomeScreen(
+                            onOpenSettings = { screen = Screen.SETTINGS },
+                            onOpenNearby = { openNearby(Screen.HOME) },
+                        )
+                        Screen.SETTINGS -> SettingsScreen(
+                            onBack = back,
+                            onHelp = { fromSettings = true; screen = Screen.HELP },
+                            onAbout = { fromSettings = true; screen = Screen.ABOUT },
+                            onOpenNearby = { openNearby(Screen.SETTINGS) },
+                            onOpenUpdates = { fromSettings = true; screen = Screen.UPDATES },
+                            onThemeChanged = reloadTheme,
+                        )
+                        Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
+                        Screen.ABOUT -> AboutScreen(onBack = back)
+                        Screen.NEARBY -> NearbyCarsScreen(onBack = back, onConnecting = { screen = Screen.HOME })
+                        Screen.UPDATES -> AboutScreen(onBack = back) // Replaced with SoftwareUpdateScreen in Phase 8.
+                    }
                 }
             }
         }
@@ -168,21 +221,17 @@ class MainActivity : ComponentActivity() {
         val serviceIntent = Intent(this, UsbLinkForegroundService::class.java)
             .setAction(UsbLinkForegroundService.ACTION_START_SESSION)
             .putExtra(UsbManager.EXTRA_ACCESSORY, accessory)
-        startForegroundService(serviceIntent)
+        runCatching { startForegroundService(serviceIntent) }
     }
 
     override fun onStart() {
         super.onStart()
-        // Opening the app connects to the remembered car; the cable and a running attempt both win.
-        // Without Nearby devices the scan can only fail; Home's Connect without a cable asks for it instead.
         val canScan = checkSelfPermission(dev.caraalink.ui.NEARBY_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (canScan && dev.caraalink.ui.shouldAutoConnect(dev.caraalink.connection.ConnectionStateHolder.snapshot, AppSettings.wirelessCar(this) != null)) {
             dev.caraalink.ui.startWireless(this)
         }
     }
 
-    // When the app is already running, picking it in the USB chooser delivers
-    // the attach intent here instead of onCreate.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -190,5 +239,4 @@ class MainActivity : ComponentActivity() {
         maybeAutoStartOnAttach(intent)
         maybeStartAaTls(intent)
     }
-
 }
