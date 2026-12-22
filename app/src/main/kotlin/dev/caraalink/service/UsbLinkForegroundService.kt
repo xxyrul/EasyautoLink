@@ -85,6 +85,7 @@ class UsbLinkForegroundService : Service() {
     private var wirelessStreamed = false
     private var wirelessTimeout: Runnable? = null
     private var reconnectUntil = 0L
+    @Volatile private var serverRunningCache = true
 
     private val stateListener: (ConnectionSnapshot) -> Unit = {
         updateNotification(it)
@@ -93,6 +94,16 @@ class UsbLinkForegroundService : Service() {
             handler.post { onWirelessStreaming() }
         }
         if (it.phase == ConnectionPhase.STREAMING) {
+            if (it.connectedAtMs == 0L) {
+                val now = System.currentTimeMillis()
+                handler.post {
+                    if (ConnectionStateHolder.snapshot.phase == ConnectionPhase.STREAMING &&
+                        ConnectionStateHolder.snapshot.connectedAtMs == 0L
+                    ) {
+                        ConnectionStateHolder.update { snap -> snap.copy(connectedAtMs = now) }
+                    }
+                }
+            }
             handler.post { transportReconnectAttempts = 0 }
             AppSettings.setCarConnectedOnce(this)
         }
@@ -147,7 +158,7 @@ class UsbLinkForegroundService : Service() {
             ACTION_START_SESSION -> {
                 handleStart(intent) { accessory -> beginSession(accessory) }
             }
-            ACTION_START_WIRELESS -> {
+            ACTION_START_WIRELESS, ACTION_RETRY_WIRELESS -> {
                 val address = intent.getStringExtra(EXTRA_CAR_ADDRESS)
                 val target = address?.let { RememberedCar(intent.getStringExtra(EXTRA_CAR_NAME) ?: it, it) }
                     ?: AppSettings.wirelessCar(this)
@@ -590,7 +601,11 @@ class UsbLinkForegroundService : Service() {
         // Searching phases end with the service; NOT_FOUND, FAILED and WIFI_OFF stay for Home.
         ConnectionStateHolder.update {
             val active = it.wireless == WirelessPhase.SEARCHING || it.wireless == WirelessPhase.CONNECTING || it.wireless == WirelessPhase.RECONNECTING
-            it.copy(link = CarLink.NONE, wireless = if (active) WirelessPhase.IDLE else it.wireless)
+            it.copy(
+                link = CarLink.NONE,
+                wireless = if (active) WirelessPhase.IDLE else it.wireless,
+                connectedAtMs = 0L,
+            )
         }
         sniffer?.stop()
         adbProbe?.stop()
@@ -615,13 +630,14 @@ class UsbLinkForegroundService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val channel = NotificationChannel(CHANNEL_ID, getString(R.string.fgs_channel), NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        LiveUpdateNotification.ensureChannel(this)
     }
 
     private fun updateNotification(snapshot: ConnectionSnapshot) {
         maybeScheduleReconnect(snapshot)
+        Thread({
+            serverRunningCache = dev.caraalink.aa.AndroidAutoServer.isRunning()
+        }, "aa-server-check").start()
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIFICATION_ID, buildNotification(snapshot))
     }
@@ -629,46 +645,42 @@ class UsbLinkForegroundService : Service() {
     private fun buildNotification(snapshot: ConnectionSnapshot): Notification {
         val openAppIntent = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
         val stopIntent = PendingIntent.getService(
-            this, 0,
+            this, 1,
             Intent(this, UsbLinkForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-
-        // Drivers see this on every drive, so plain words; the raw error stays in the logs.
-        val carName = wirelessTarget?.name ?: snapshot.carName ?: ""
-        val statusText = when {
-            snapshot.link == CarLink.WIRELESS && snapshot.wireless == WirelessPhase.RECONNECTING ->
-                getString(R.string.fgs_reconnecting_wireless, carName)
-            snapshot.link == CarLink.WIRELESS && snapshot.phase == ConnectionPhase.STREAMING ->
-                getString(R.string.fgs_connected_wireless, carName)
-            else -> cableStatus(snapshot)
+        val openAaIntent = dev.caraalink.aa.AndroidAutoServer.settingsIntent(this)?.let {
+            PendingIntent.getActivity(
+                this, 2,
+                it,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
         }
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_bridge)
-            .setContentTitle(getString(R.string.app_name))
-            .setSubText(getString(R.string.made_by))
-            .setContentText(statusText)
-            .setOngoing(true)
-            .setContentIntent(openAppIntent)
-            .addAction(0, getString(R.string.fgs_stop), stopIntent)
-            .build()
-    }
-
-    private fun cableStatus(snapshot: ConnectionSnapshot): String = when (snapshot.phase) {
-        ConnectionPhase.STREAMING -> getString(R.string.fgs_connected)
-        ConnectionPhase.ERROR -> getString(R.string.fgs_problem)
-        ConnectionPhase.SNIFFING -> "Diagnostic sniffer running (${snapshot.bytesRead} bytes)"
-        else -> getString(R.string.fgs_connecting)
+        val retryIntent = PendingIntent.getService(
+            this, 3,
+            Intent(this, UsbLinkForegroundService::class.java).setAction(ACTION_RETRY_WIRELESS),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val carName = wirelessTarget?.name ?: snapshot.carName ?: AppSettings.wirelessCar(this)?.name ?: ""
+        return LiveUpdateNotification.build(
+            context = this,
+            snapshot = snapshot,
+            serverRunning = serverRunningCache,
+            carName = carName,
+            openAppIntent = openAppIntent,
+            stopIntent = stopIntent,
+            openAaIntent = openAaIntent,
+            retryIntent = retryIntent,
+        )
     }
 
     companion object {
         private const val TAG = "UsbLinkForegroundService"
-        private const val CHANNEL_ID = "usb_link"
+        private const val CHANNEL_ID = LiveUpdateNotification.CHANNEL_ID
         private const val NOTIFICATION_ID = 1
         private const val MAX_TRANSPORT_RECONNECT_ATTEMPTS = 4
         private const val TRANSPORT_RECONNECT_BASE_DELAY_MS = 2_000L
@@ -684,6 +696,7 @@ class UsbLinkForegroundService : Service() {
         const val ACTION_START_ADB_PROBE = "dev.caraalink.service.action.START_ADB_PROBE"
         const val ACTION_STOP = "dev.caraalink.service.action.STOP"
         const val ACTION_START_SESSION = "dev.caraalink.service.action.START_SESSION"
+        const val ACTION_RETRY_WIRELESS = "dev.caraalink.service.action.RETRY_WIRELESS"
         /** A session that just failed stops the service; a leftover ERROR seen by a later update must not. */
         internal fun shouldStopOnError(previous: ConnectionPhase?, snapshot: ConnectionSnapshot): Boolean =
             snapshot.phase == ConnectionPhase.ERROR && previous != ConnectionPhase.ERROR && snapshot.link != CarLink.WIRELESS

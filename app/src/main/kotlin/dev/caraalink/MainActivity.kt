@@ -128,6 +128,8 @@ class MainActivity : ComponentActivity() {
                             onOpenNearby = { openNearby(Screen.SETTINGS) },
                             onOpenUpdates = { fromSettings = true; screen = Screen.UPDATES },
                             onThemeChanged = reloadTheme,
+                            liveUpdatesSubtitle = dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity),
+                            onOpenLiveUpdates = { dev.caraalink.service.LiveUpdateNotification.openPromotionSettings(this@MainActivity) },
                         )
                         Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
                         Screen.ABOUT -> AboutScreen(onBack = back)
