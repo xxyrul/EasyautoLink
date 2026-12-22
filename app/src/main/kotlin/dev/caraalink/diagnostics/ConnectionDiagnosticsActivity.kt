@@ -33,18 +33,24 @@ class ConnectionDiagnosticsActivity : Activity() {
             setLineSpacing(dp(6).toFloat(), 1f)
         }
         val pad = dp(24)
-        setContentView(LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
-            setBackgroundColor(Color.parseColor("#0E1116"))
+            setBackgroundColor(Color.parseColor("#0B0F12"))
             addView(TextView(this@ConnectionDiagnosticsActivity).apply {
                 text = "Connection diagnostics"
-                setTextColor(Color.parseColor("#F2F5F7"))
+                setTextColor(Color.parseColor("#EAF2F3"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                 setPadding(0, 0, 0, dp(20))
             })
             addView(statusView)
-        })
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+            insets
+        }
+        setContentView(root)
         render(ConnectionStateHolder.snapshot)
     }
 

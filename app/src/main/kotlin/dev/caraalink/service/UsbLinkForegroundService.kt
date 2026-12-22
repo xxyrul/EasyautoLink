@@ -187,19 +187,14 @@ class UsbLinkForegroundService : Service() {
         // once the accessory's permission grant has lapsed (e.g. it was
         // unplugged between the intent being sent and this running). Don't
         // let that take the whole app down.
-        val started = try {
-            startForegroundWithMic()
-            true
-        } catch (e: SecurityException) {
-            Log.w(TAG, "startForeground(connectedDevice) refused -- accessory permission likely lapsed", e)
-            ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = "No USB accessory permission") }
+        val started = startForegroundWithMic()
+        if (!started) {
+            ConnectionStateHolder.update { it.copy(phase = ConnectionPhase.ERROR, lastError = "Foreground start refused or no USB accessory permission") }
             stopSelf()
-            false
+            return
         }
-        if (started) {
-            acquireWakeLock()
-            begin(accessory)
-        }
+        acquireWakeLock()
+        begin(accessory)
     }
 
     private fun beginSniffing(accessory: UsbAccessory) {
@@ -311,7 +306,7 @@ class UsbLinkForegroundService : Service() {
      * Android 14 refuses a microphone-typed start from the background (transport reconnects run there),
      * so fall back to connectedDevice alone rather than failing the session.
      */
-    private fun startForegroundWithMic(wireless: Boolean = false) {
+    private fun startForegroundWithMic(wireless: Boolean = false): Boolean {
         val notification = buildNotification(ConnectionStateHolder.snapshot)
         val micGranted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
         // Wi-Fi Direct scans count as location access up to Android 12, so a reconnect mid-drive needs this type.
@@ -322,13 +317,32 @@ class UsbLinkForegroundService : Service() {
                 startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or location)
                 phoneLog.log("service started with microphone")
-                return
+                return true
             } catch (e: SecurityException) {
                 Log.w(TAG, "startForeground with microphone refused -- retrying connectedDevice only", e)
+            } catch (e: RuntimeException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is android.app.ForegroundServiceStartNotAllowedException) {
+                    Log.w(TAG, "startForeground(microphone) not allowed from background", e)
+                    return false
+                }
+                throw e
             }
         }
         phoneLog.log("service started without microphone (permission=$micGranted)")
-        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location)
+        return try {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location)
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "startForeground(connectedDevice) refused", e)
+            false
+        } catch (e: RuntimeException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is android.app.ForegroundServiceStartNotAllowedException) {
+                Log.w(TAG, "startForeground(connectedDevice) not allowed from background", e)
+                false
+            } else {
+                throw e
+            }
+        }
     }
 
     private fun needsLocationForWifiDirect() = Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2
@@ -340,7 +354,11 @@ class UsbLinkForegroundService : Service() {
 
     private fun beginWireless(target: RememberedCar?) {
         // startForegroundService needs startForeground even when there turns out to be nothing to do.
-        startForegroundWithMic(wireless = true)
+        if (!startForegroundWithMic(wireless = true)) {
+            wirelessLog.log("start wireless aborted: startForeground refused")
+            stopSelf()
+            return
+        }
         if (target == null || ConnectionStateHolder.snapshot.link == CarLink.CABLE) {
             wirelessLog.log("start wireless ignored: ${if (target == null) "no car" else "cable session active"}")
             if (session == null) stopSelfCleanly()

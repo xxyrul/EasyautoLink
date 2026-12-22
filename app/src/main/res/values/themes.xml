@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Material-family parent is required: SettingsActivity extends
-      AppCompatActivity, which throws IllegalStateException at runtime if the
-      app theme isn't a Theme.AppCompat (or Theme.MaterialComponents, which
-      extends it) descendant. The app previously had no android:theme at all,
-      so it fell back to the platform's default theme -> that crash.
+      Material3 DayNight parent supports AppCompatActivity and PreferenceFragmentCompat
+      while matching the Compose UI theme and Android 16 edge-to-edge behavior.
     -->
-    <style name="Theme.CarAALink" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.CarAALink" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/caraalink_primary</item>
         <item name="colorPrimaryDark">@color/caraalink_primary_dark</item>
         <item name="colorAccent">@color/caraalink_primary</item>
