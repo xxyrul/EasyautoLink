@@ -101,6 +101,47 @@ class MainActivity : ComponentActivity() {
                 val openNearby = { from: Screen -> nearbyFrom = from; screen = Screen.NEARBY }
                 BackHandler(enabled = screen != Screen.HOME && screen != Screen.SETUP) { back() }
 
+                var btAutoStart by remember { mutableStateOf(AppSettings.btAutoStartEnabled(this@MainActivity)) }
+                var btCarName by remember { mutableStateOf(AppSettings.btCarName(this@MainActivity)) }
+                var batteryRestricted by remember {
+                    mutableStateOf(!dev.caraalink.wireless.CarBluetoothManager.isBatteryUnrestricted(this@MainActivity))
+                }
+                var liveUpdatesSub by remember {
+                    mutableStateOf(dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity))
+                }
+
+                val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            batteryRestricted = !dev.caraalink.wireless.CarBluetoothManager.isBatteryUnrestricted(this@MainActivity)
+                            liveUpdatesSub = dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity)
+                            btAutoStart = AppSettings.btAutoStartEnabled(this@MainActivity)
+                            btCarName = AppSettings.btCarName(this@MainActivity)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                val btPicker = dev.caraalink.ui.rememberBtPicker { name, _ ->
+                    btCarName = name
+                    btAutoStart = true
+                }
+                val toggleBt: (Boolean) -> Unit = { enabled ->
+                    AppSettings.setBtAutoStartEnabled(this@MainActivity, enabled)
+                    btAutoStart = enabled
+                    val addr = AppSettings.btCarAddress(this@MainActivity)
+                    if (enabled && addr != null) {
+                        dev.caraalink.wireless.CarBluetoothManager.startObserving(this@MainActivity, addr)
+                    } else if (!enabled && addr != null) {
+                        dev.caraalink.wireless.CarBluetoothManager.stopObserving(this@MainActivity, addr)
+                    }
+                }
+                val openBattery: () -> Unit = {
+                    dev.caraalink.wireless.CarBluetoothManager.openBatteryOptimizationSettings(this@MainActivity)
+                }
+
                 AnimatedContent(
                     targetState = screen,
                     transitionSpec = {
@@ -116,6 +157,10 @@ class MainActivity : ComponentActivity() {
                         Screen.SETUP -> SetupScreen(
                             onDone = { screen = Screen.HOME },
                             onOpenNearby = { openNearby(Screen.SETUP) },
+                            btCarName = btCarName,
+                            onPickBtCar = btPicker.launch,
+                            batteryRestricted = batteryRestricted,
+                            onOpenBatterySettings = openBattery,
                         )
                         Screen.HOME -> HomeScreen(
                             onOpenSettings = { screen = Screen.SETTINGS },
@@ -128,8 +173,14 @@ class MainActivity : ComponentActivity() {
                             onOpenNearby = { openNearby(Screen.SETTINGS) },
                             onOpenUpdates = { fromSettings = true; screen = Screen.UPDATES },
                             onThemeChanged = reloadTheme,
-                            liveUpdatesSubtitle = dev.caraalink.service.LiveUpdateNotification.settingsSubtitle(this@MainActivity),
+                            liveUpdatesSubtitle = liveUpdatesSub,
                             onOpenLiveUpdates = { dev.caraalink.service.LiveUpdateNotification.openPromotionSettings(this@MainActivity) },
+                            btAutoStartEnabled = btAutoStart,
+                            btCarName = btCarName,
+                            onToggleBtAutoStart = toggleBt,
+                            onPickBtCar = btPicker.launch,
+                            batteryRestricted = batteryRestricted,
+                            onOpenBatterySettings = openBattery,
                         )
                         Screen.HELP -> HelpScreen(onBack = back, onRunSetup = { fromSettings = false; screen = Screen.SETUP })
                         Screen.ABOUT -> AboutScreen(onBack = back)
@@ -137,6 +188,7 @@ class MainActivity : ComponentActivity() {
                         Screen.UPDATES -> AboutScreen(onBack = back) // Replaced with SoftwareUpdateScreen in Phase 8.
                     }
                 }
+                btPicker.dialog()
             }
         }
     }

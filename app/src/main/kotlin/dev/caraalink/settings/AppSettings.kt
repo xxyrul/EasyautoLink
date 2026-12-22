@@ -225,4 +225,21 @@ object AppSettings {
                 NightModePreference.NIGHT -> "night"
             },
         ).apply()
+
+    fun btAutoStartEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("bt_auto_start_enabled", false)
+
+    fun setBtAutoStartEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("bt_auto_start_enabled", enabled).apply()
+
+    fun btCarAddress(context: Context): String? =
+        prefs(context).getString("bt_car_address", null)
+
+    fun btCarName(context: Context): String? =
+        prefs(context).getString("bt_car_name", null)
+
+    fun setBtCar(context: Context, name: String?, address: String?) = prefs(context).edit()
+        .putString("bt_car_name", name)
+        .putString("bt_car_address", address)
+        .apply()
 }

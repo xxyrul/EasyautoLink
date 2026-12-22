@@ -58,6 +58,7 @@ class UsbLinkForegroundService : Service() {
     private var pendingAccessory: UsbAccessory? = null
     private var resumeActiveMode: ((UsbAccessory) -> Unit)? = null
     private var detachStopRunnable: Runnable? = null
+    private var btDisconnectRunnable: Runnable? = null
     // Confirmed from real logs (chatgpt-status.md "EIO" findings): the
     // Mirror transport dies with "read failed: EIO" after sustained use,
     // at a different request count every time -- not a fixed timeout or
@@ -164,8 +165,58 @@ class UsbLinkForegroundService : Service() {
                     ?: AppSettings.wirelessCar(this)
                 beginWireless(target)
             }
+            ACTION_BT_CONNECTED -> {
+                btDisconnectRunnable?.let { handler.removeCallbacks(it) }
+                btDisconnectRunnable = null
+                val btAddress = intent.getStringExtra(EXTRA_BT_ADDRESS)
+                val target = AppSettings.wirelessCar(this)
+                val allowed = dev.caraalink.wireless.AutoStartPolicy.shouldAutoStartWireless(
+                    enabled = AppSettings.btAutoStartEnabled(this),
+                    btAddress = btAddress,
+                    targetBtAddress = AppSettings.btCarAddress(this),
+                    hasRememberedCar = target != null,
+                    snapshot = ConnectionStateHolder.snapshot,
+                )
+                val wifiOn = getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled != false
+                if (!wifiOn && allowed) {
+                    // Service was started with startForegroundService; satisfy startForeground before stopping.
+                    startForegroundWithMic(wireless = true)
+                    notifyWifiOffForBt()
+                    stopSelfCleanly()
+                } else if (allowed) {
+                    beginWireless(target)
+                } else {
+                    if (ConnectionStateHolder.snapshot.link == CarLink.NONE && startForegroundWithMic(wireless = true)) {
+                        stopSelfCleanly()
+                    }
+                }
+            }
+            ACTION_BT_DISCONNECTED -> {
+                val btAddress = intent.getStringExtra(EXTRA_BT_ADDRESS)
+                if (dev.caraalink.wireless.AutoStartPolicy.shouldScheduleDisconnectStop(
+                        enabled = AppSettings.btAutoStartEnabled(this),
+                        btAddress = btAddress,
+                        targetBtAddress = AppSettings.btCarAddress(this),
+                        snapshot = ConnectionStateHolder.snapshot,
+                    )
+                ) {
+                    btDisconnectRunnable?.let { handler.removeCallbacks(it) }
+                    val r = Runnable {
+                        btDisconnectRunnable = null
+                        if (ConnectionStateHolder.snapshot.link == CarLink.WIRELESS) {
+                            wirelessLog.log("BT still disconnected after grace period -- stopping wireless session")
+                            stopping = true
+                            stopSelfCleanly()
+                        }
+                    }
+                    btDisconnectRunnable = r
+                    handler.postDelayed(r, dev.caraalink.wireless.AutoStartPolicy.BT_DISCONNECT_GRACE_MS)
+                }
+            }
             ACTION_STOP -> {
                 Log.i(TAG, "onStartCommand: ACTION_STOP")
+                btDisconnectRunnable?.let { handler.removeCallbacks(it) }
+                btDisconnectRunnable = null
                 stopping = true
                 stopSelfCleanly()
             }
@@ -181,7 +232,9 @@ class UsbLinkForegroundService : Service() {
         }
         Log.i(TAG, "handleStart: ${intent.action} with accessory=${accessory.manufacturer}/${accessory.model}")
         pendingAccessory = accessory
-        // The cable wins: drop any wireless search before the cable session starts.
+        // The cable wins: drop any wireless search and pending BT disconnect stop before the cable session starts.
+        btDisconnectRunnable?.let { handler.removeCallbacks(it) }
+        btDisconnectRunnable = null
         closeWireless(disconnect = true)
         detachStopRunnable?.let { handler.removeCallbacks(it) }
         detachStopRunnable = null
@@ -283,6 +336,8 @@ class UsbLinkForegroundService : Service() {
         ConnectionStateHolder.removeListener(stateListener)
         detachStopRunnable?.let { handler.removeCallbacks(it) }
         detachStopRunnable = null
+        btDisconnectRunnable?.let { handler.removeCallbacks(it) }
+        btDisconnectRunnable = null
         runCatching { unregisterReceiver(detachReceiver) }
         runCatching { unregisterReceiver(screenReceiver) }
         sniffer?.stop()
@@ -551,6 +606,25 @@ class UsbLinkForegroundService : Service() {
         runCatching { getSystemService(NotificationManager::class.java).notify(OPEN_TO_RECONNECT_ID, n) }
     }
 
+    private fun notifyWifiOffForBt() {
+        val wifiPanel = PendingIntent.getActivity(
+            this,
+            5,
+            Intent(android.provider.Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_bridge)
+            .setContentTitle(getString(R.string.bt_wifi_off_title))
+            .setContentText(getString(R.string.bt_wifi_off_text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(getString(R.string.bt_wifi_off_text)))
+            .setContentIntent(wifiPanel)
+            .addAction(0, getString(R.string.bt_turn_on_wifi), wifiPanel)
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(WIFI_OFF_NOTIFICATION_ID, n) }
+    }
+
     /** Transport-level read/write failure, as opposed to a clean close or a real unplug. */
     private fun isTransportIoFailure(reason: String): Boolean =
         reason.contains("read failed", ignoreCase = true) || reason.contains("write failed", ignoreCase = true) ||
@@ -687,6 +761,7 @@ class UsbLinkForegroundService : Service() {
         /** QDLink ignores a cable session within 6 s of the last one (Shams-eldin's Emgrand Auto, from QDLink's code). */
         private val QD_RECONNECT_DELAYS_MS = longArrayOf(6_000, 6_000, 10_000, 30_000, 60_000)
         private const val OPEN_TO_RECONNECT_ID = 4
+        private const val WIFI_OFF_NOTIFICATION_ID = 5
         private const val SEARCH_TIMEOUT_MS = 30_000L
         private const val CONNECT_TIMEOUT_MS = 30_000L
         private const val RECONNECT_WINDOW_MS = 120_000L
@@ -697,6 +772,9 @@ class UsbLinkForegroundService : Service() {
         const val ACTION_STOP = "dev.caraalink.service.action.STOP"
         const val ACTION_START_SESSION = "dev.caraalink.service.action.START_SESSION"
         const val ACTION_RETRY_WIRELESS = "dev.caraalink.service.action.RETRY_WIRELESS"
+        const val ACTION_BT_CONNECTED = "dev.caraalink.service.action.BT_CONNECTED"
+        const val ACTION_BT_DISCONNECTED = "dev.caraalink.service.action.BT_DISCONNECTED"
+        const val EXTRA_BT_ADDRESS = "bt_address"
         /** A session that just failed stops the service; a leftover ERROR seen by a later update must not. */
         internal fun shouldStopOnError(previous: ConnectionPhase?, snapshot: ConnectionSnapshot): Boolean =
             snapshot.phase == ConnectionPhase.ERROR && previous != ConnectionPhase.ERROR && snapshot.link != CarLink.WIRELESS
