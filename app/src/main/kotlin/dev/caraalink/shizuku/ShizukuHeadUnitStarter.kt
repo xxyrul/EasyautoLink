@@ -3,17 +3,16 @@ package dev.caraalink.shizuku
 import android.content.Context
 import android.util.Log
 import dev.caraalink.aa.AndroidAutoServer
-import dev.caraalink.aa.HeadUnitAutoStartService
 import dev.caraalink.diagnostics.DiagnosticLogger
 
 /**
- * Phase 4 — Optional Shizuku / Root direct Android Auto Head Unit Server starter.
+ * Optional Shizuku / Root direct Android Auto Head Unit Server starter.
  *
- * - On root / root-Shizuku devices: starts Gearhead's head-unit server service directly in the
- *   background (works even while the screen is locked) and verifies `127.0.0.1:5277` is listening.
- * - On non-root Shizuku (shell UID 2000): also offers a 1-tap helper to grant EasyautoLink's
- *   Accessibility service (bypassing Android 13+ Restricted Settings) and whitelist both
- *   EasyautoLink and Android Auto from battery optimization.
+ * - On rooted devices (direct `su` or Shizuku started via Root): starts Android Auto's head-unit
+ *   server service silently in the background (works even while locked) and verifies port `5277`.
+ * - On both Root and Shell Shizuku: provides a 1-tap Unrestricted battery exemption helper for
+ *   EasyautoLink and Android Auto (`dumpsys deviceidle whitelist`), without touching Accessibility
+ *   so Google Play Protect and banking apps (e.g. Maybank MAE) remain completely unaffected.
  */
 object ShizukuHeadUnitStarter {
 
@@ -38,25 +37,6 @@ object ShizukuHeadUnitStarter {
     }
 
     /**
-     * Pure helper that appends [serviceComponent] to Android's colon-delimited
-     * `enabled_accessibility_services` secure setting without clobbering existing services.
-     */
-    fun mergeEnabledAccessibilityServices(existingRaw: String?, serviceComponent: String): String {
-        val entries = existingRaw
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
-            ?.split(':')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.toMutableList()
-            ?: mutableListOf()
-        if (entries.none { it.equals(serviceComponent, ignoreCase = true) }) {
-            entries.add(serviceComponent)
-        }
-        return entries.joinToString(":")
-    }
-
-    /**
      * Attempts to start Android Auto's head unit server directly via Shizuku or `su`.
      * Returns true only when `127.0.0.1:5277` is confirmed listening.
      */
@@ -65,10 +45,9 @@ object ShizukuHeadUnitStarter {
         val log = DiagnosticLogger(context, "shizuku")
 
         val runCmd: (List<String>) -> ShellResult? = when {
+            ShizukuClient.isRunningAsRoot() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
+            ShizukuClient.isRootGranted() -> { args -> ShizukuClient.execRoot(args.joinToString(" ")) }
             ShizukuClient.isReady() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
-            ShizukuClient.isRootBinaryAvailable() -> { args ->
-                ShizukuClient.execRoot(args.joinToString(" "))
-            }
             else -> return false
         }
 
@@ -94,32 +73,24 @@ object ShizukuHeadUnitStarter {
     }
 
     /**
-     * One-tap Shizuku helper setup:
-     * 1. Whitelists EasyautoLink and Android Auto from Android Doze / battery optimization.
-     * 2. Enables EasyautoLink's scoped Accessibility auto-starter (bypassing Android 13+ Restricted Settings).
+     * One-tap Root / Shizuku battery helper: whitelists EasyautoLink and Android Auto from Android
+     * Doze / battery optimization so drives never drop when the screen locks.
      */
-    fun grantHelperPermissions(context: Context): Boolean {
+    fun grantBatteryWhitelist(context: Context): Boolean {
         val log = DiagnosticLogger(context, "shizuku")
         val runCmd: (List<String>) -> ShellResult? = when {
             ShizukuClient.isReady() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
-            ShizukuClient.isRootBinaryAvailable() -> { args -> ShizukuClient.execRoot(args.joinToString(" ")) }
+            ShizukuClient.isRootGranted() || ShizukuClient.isRootBinaryAvailable() -> { args ->
+                ShizukuClient.execRoot(args.joinToString(" "))
+            }
             else -> return false
         }
 
         val wlSelf = runCmd(listOf("dumpsys", "deviceidle", "whitelist", "+${context.packageName}"))
         val wlAa = runCmd(listOf("dumpsys", "deviceidle", "whitelist", "+${AndroidAutoServer.ANDROID_AUTO_PACKAGE}"))
 
-        val currentA11y = runCmd(listOf("settings", "get", "secure", "enabled_accessibility_services"))
-        val component = HeadUnitAutoStartService.componentName(context).flattenToString()
-        val merged = mergeEnabledAccessibilityServices(currentA11y?.stdout, component)
-        val putServices = runCmd(listOf("settings", "put", "secure", "enabled_accessibility_services", merged))
-        val putEnabled = runCmd(listOf("settings", "put", "secure", "accessibility_enabled", "1"))
-
-        val ok = putServices?.isSuccess == true && putEnabled?.isSuccess == true
-        log.log(
-            "grantHelperPermissions: ok=$ok wlSelf=${wlSelf?.exitCode} wlAa=${wlAa?.exitCode} " +
-                "a11y=${putServices?.exitCode}/${putEnabled?.exitCode}",
-        )
+        val ok = wlSelf?.isSuccess == true && wlAa?.isSuccess == true
+        log.log("grantBatteryWhitelist: ok=$ok wlSelf=${wlSelf?.exitCode} wlAa=${wlAa?.exitCode}")
         return ok
     }
 

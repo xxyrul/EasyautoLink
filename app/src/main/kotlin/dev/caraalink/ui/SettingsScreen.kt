@@ -1,9 +1,7 @@
 package dev.caraalink.ui
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.AutoMode
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.DarkMode
@@ -53,12 +50,12 @@ import androidx.compose.ui.unit.dp
 import dev.caraalink.R
 import dev.caraalink.aa.AaReconnectBus
 import dev.caraalink.aa.AndroidAutoServer
-import dev.caraalink.aa.HeadUnitAutoStartService
 import dev.caraalink.aa.HeadUnitAutoStarter
 import dev.caraalink.settings.AppSettings
 import dev.caraalink.settings.AppSettings.NightModePreference
 import dev.caraalink.settings.AppSettings.ThemeMode
 import dev.caraalink.settings.SettingsActivity
+import dev.caraalink.shizuku.RootStatus
 import dev.caraalink.shizuku.ShizukuClient
 import dev.caraalink.shizuku.ShizukuHeadUnitStarter
 import dev.caraalink.shizuku.ShizukuStatus
@@ -96,16 +93,13 @@ fun SettingsScreen(
 
     var btKeepAlive by remember { mutableStateOf(AppSettings.btKeepActiveWhileStreaming(context)) }
     var bootCheckEnabled by remember { mutableStateOf(AppSettings.bootServerCheckEnabled(context)) }
-    var a11yPrefEnabled by remember { mutableStateOf(AppSettings.accessibilityAutoStartEnabled(context)) }
-    var a11yGranted by remember { mutableStateOf(HeadUnitAutoStartService.isEnabled(context)) }
     var shizukuPrefEnabled by remember { mutableStateOf(AppSettings.shizukuDirectStartEnabled(context)) }
     val shizukuStatus by ShizukuClient.status.collectAsState()
-    val hasRootBinary = remember { ShizukuClient.isRootBinaryAvailable() }
+    val rootStatus by ShizukuClient.rootStatus.collectAsState()
 
     var showThemeDialog by remember { mutableStateOf(false) }
     var showVideoDialog by remember { mutableStateOf(false) }
     var showNightDialog by remember { mutableStateOf(false) }
-    var showA11yDialog by remember { mutableStateOf(false) }
     var showShizukuDialog by remember { mutableStateOf(false) }
     var showResetProfileDialog by remember { mutableStateOf(false) }
 
@@ -193,30 +187,17 @@ fun SettingsScreen(
             )
         }
 
-        // Card 1b: Smooth connection (Phases 1-4)
+        // Card 1b: Smooth connection
         GroupedCard(title = stringResource(R.string.settings_section_smooth)) {
-            val a11ySubtitle = when {
-                a11yGranted && a11yPrefEnabled -> stringResource(R.string.settings_a11y_sub_active)
-                a11yGranted -> stringResource(R.string.settings_a11y_sub_paused)
-                else -> stringResource(R.string.settings_a11y_sub_off)
-            }
-            SettingsItemRow(
-                icon = Icons.Rounded.AutoMode,
-                title = stringResource(R.string.settings_a11y_title),
-                subtitle = a11ySubtitle,
-                onClick = {
-                    a11yGranted = HeadUnitAutoStartService.isEnabled(context)
-                    showA11yDialog = true
-                },
-            )
-            SettingsDivider()
             val shizukuSubtitle = when {
-                shizukuStatus == ShizukuStatus.READY_ROOT || (shizukuStatus == ShizukuStatus.NOT_INSTALLED && hasRootBinary) ->
+                shizukuStatus == ShizukuStatus.READY_ROOT || rootStatus == RootStatus.GRANTED ->
                     stringResource(R.string.settings_shizuku_ready_root)
                 shizukuStatus == ShizukuStatus.READY_SHELL ->
                     stringResource(R.string.settings_shizuku_ready_shell)
                 shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED ->
                     stringResource(R.string.settings_shizuku_perm)
+                rootStatus == RootStatus.AVAILABLE_UNGRANTED ->
+                    stringResource(R.string.settings_shizuku_root_ungranted)
                 shizukuStatus == ShizukuStatus.NOT_RUNNING ->
                     stringResource(R.string.settings_shizuku_not_running)
                 else ->
@@ -448,77 +429,11 @@ fun SettingsScreen(
         )
     }
 
-    if (showA11yDialog) {
-        AlertDialog(
-            onDismissRequest = { showA11yDialog = false },
-            title = { Text(stringResource(R.string.settings_a11y_title)) },
-            text = {
-                Column {
-                    Text(
-                        stringResource(R.string.settings_a11y_dialog_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (a11yGranted) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    a11yPrefEnabled = !a11yPrefEnabled
-                                    AppSettings.setAccessibilityAutoStartEnabled(context, a11yPrefEnabled)
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.settings_a11y_enable_toggle),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(
-                                checked = a11yPrefEnabled,
-                                onCheckedChange = {
-                                    a11yPrefEnabled = it
-                                    AppSettings.setAccessibilityAutoStartEnabled(context, it)
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:${context.packageName}"),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }) {
-                        Text(stringResource(R.string.settings_a11y_app_info))
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showA11yDialog = false
-                    HeadUnitAutoStartService.openAccessibilitySettings(context)
-                }) {
-                    Text(stringResource(R.string.settings_a11y_open))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showA11yDialog = false }) {
-                    Text(stringResource(R.string.done))
-                }
-            },
-        )
-    }
-
     if (showShizukuDialog) {
         val shizukuReady = shizukuStatus == ShizukuStatus.READY_SHELL ||
-            shizukuStatus == ShizukuStatus.READY_ROOT ||
-            hasRootBinary
+            shizukuStatus == ShizukuStatus.READY_ROOT
+        val rootGranted = rootStatus == RootStatus.GRANTED
+        val anyPrivilegedReady = shizukuReady || rootGranted
         AlertDialog(
             onDismissRequest = { showShizukuDialog = false },
             title = { Text(stringResource(R.string.settings_shizuku_title)) },
@@ -552,17 +467,34 @@ fun SettingsScreen(
                             },
                         )
                     }
-                    if (shizukuReady) {
-                        Spacer(Modifier.height(6.dp))
+                    if (!rootGranted) {
+                        Spacer(Modifier.height(4.dp))
+                        TextButton(onClick = {
+                            scope.launch {
+                                val next = withContext(Dispatchers.IO) {
+                                    ShizukuClient.requestOrVerifyRootAccess()
+                                }
+                                val msg = if (next == RootStatus.GRANTED) {
+                                    "Root (su) access granted"
+                                } else {
+                                    "Root not granted. If using KernelSU/APatch, grant EasyautoLink in your root manager first."
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
+                        }) {
+                            Text(stringResource(R.string.settings_shizuku_request_root))
+                        }
+                    }
+                    if (anyPrivilegedReady) {
+                        Spacer(Modifier.height(4.dp))
                         TextButton(onClick = {
                             scope.launch {
                                 val ok = withContext(Dispatchers.IO) {
-                                    ShizukuHeadUnitStarter.grantHelperPermissions(context.applicationContext)
+                                    ShizukuHeadUnitStarter.grantBatteryWhitelist(context.applicationContext)
                                 }
-                                a11yGranted = HeadUnitAutoStartService.isEnabled(context)
                                 Toast.makeText(
                                     context,
-                                    if (ok) "Accessibility & battery exemptions granted" else "Could not grant permissions via Shizuku",
+                                    if (ok) "Unrestricted battery granted for EasyautoLink & Android Auto" else "Could not update battery whitelist",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -580,7 +512,6 @@ fun SettingsScreen(
                                 val msg = when (outcome) {
                                     HeadUnitAutoStarter.Outcome.ALREADY_RUNNING -> "Android Auto server is already running"
                                     HeadUnitAutoStarter.Outcome.STARTED_VIA_SHIZUKU -> "Started Android Auto server silently"
-                                    HeadUnitAutoStarter.Outcome.TRIGGERED_ACCESSIBILITY -> "Auto-starting via Accessibility…"
                                     else -> "Opened Android Auto settings"
                                 }
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -601,7 +532,7 @@ fun SettingsScreen(
                             Text(stringResource(R.string.settings_shizuku_grant))
                         }
                     }
-                    !shizukuReady -> {
+                    !anyPrivilegedReady -> {
                         TextButton(onClick = {
                             showShizukuDialog = false
                             ShizukuClient.openShizukuApp(context)
@@ -616,7 +547,7 @@ fun SettingsScreen(
                     }
                 }
             },
-            dismissButton = if (!shizukuReady || shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+            dismissButton = if (!anyPrivilegedReady || shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                 {
                     TextButton(onClick = { showShizukuDialog = false }) {
                         Text(stringResource(R.string.cancel))

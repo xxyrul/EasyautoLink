@@ -340,14 +340,7 @@ object AppSettings {
     fun setBootServerCheckEnabled(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("boot_server_check_enabled", enabled).apply()
 
-    /** Whether the opt-in Accessibility helper should auto-tap "Start head unit server" when needed. */
-    fun accessibilityAutoStartEnabled(context: Context): Boolean =
-        prefs(context).getBoolean("accessibility_auto_start_enabled", true)
-
-    fun setAccessibilityAutoStartEnabled(context: Context, enabled: Boolean) =
-        prefs(context).edit().putBoolean("accessibility_auto_start_enabled", enabled).apply()
-
-    /** Whether to try Shizuku / root direct server start before Accessibility or manual tap. */
+    /** Whether to try Shizuku / root direct server start before posting a manual notification. */
     fun shizukuDirectStartEnabled(context: Context): Boolean =
         prefs(context).getBoolean("shizuku_direct_start_enabled", true)
 

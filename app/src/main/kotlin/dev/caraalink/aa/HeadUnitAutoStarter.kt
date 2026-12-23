@@ -1,6 +1,5 @@
 package dev.caraalink.aa
 
-import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,13 +15,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Unified coordinator that gets Android Auto's Head Unit Server (`127.0.0.1:5277`) running
- * with as little manual friction as possible:
+ * cleanly without any Accessibility permission (Play Protect & banking-app safe):
  *
  * 1. Already running -> no-op.
- * 2. Phase 4 (Shizuku / Root direct start) -> silent background start even when locked.
- * 3. Phase 1 (Accessibility auto-starter) -> opens AA Settings and taps `⋮ -> Start head unit server -> Back`,
- *    or queues automatically for next unlock if the phone is currently locked.
- * 4. Phase 2 fallback -> posts a 1-tap notification to open Android Auto Settings.
+ * 2. Root / Shizuku direct start (if enabled & authorized) -> silent background start even while locked.
+ * 3. Fallback -> posts a 1-tap notification (or opens Android Auto Settings on explicit tap).
  */
 object HeadUnitAutoStarter {
 
@@ -31,8 +28,6 @@ object HeadUnitAutoStarter {
     enum class Outcome {
         ALREADY_RUNNING,
         STARTED_VIA_SHIZUKU,
-        TRIGGERED_ACCESSIBILITY,
-        QUEUED_FOR_UNLOCK,
         NOTIFIED_MANUAL,
         COOLDOWN_SKIPPED,
     }
@@ -77,7 +72,7 @@ object HeadUnitAutoStarter {
             lastAutoAttemptMs = now
             val log = DiagnosticLogger(appContext, "aa")
 
-            // Phase 4: Shizuku / Root direct start (works silently even when screen is locked)
+            // Root / Shizuku direct start (works silently even when screen is locked)
             if (AppSettings.shizukuDirectStartEnabled(appContext)) {
                 if (ShizukuHeadUnitStarter.tryStartHeadUnitServer(appContext)) {
                     log.log("HeadUnitAutoStarter($trigger): started via Shizuku/root")
@@ -87,26 +82,7 @@ object HeadUnitAutoStarter {
                 }
             }
 
-            // Phase 1: Opt-in Accessibility auto-starter
-            if (AppSettings.accessibilityAutoStartEnabled(appContext) &&
-                HeadUnitAutoStartService.isEnabled(appContext)
-            ) {
-                val locked = isDeviceLocked(appContext)
-                if (locked) {
-                    HeadUnitAutoStartService.queueStartOnUnlock()
-                    log.log("HeadUnitAutoStarter($trigger): device locked; queued Accessibility auto-start on unlock")
-                    postFallbackNotification(appContext, trigger)
-                    return Outcome.QUEUED_FOR_UNLOCK
-                }
-                HeadUnitAutoStartService.arm(HeadUnitAutoStartService.Mode.START_SERVER)
-                if (AndroidAutoServer.openSettings(appContext)) {
-                    log.log("HeadUnitAutoStarter($trigger): armed Accessibility auto-start and opened AA Settings")
-                    return Outcome.TRIGGERED_ACCESSIBILITY
-                }
-                HeadUnitAutoStartService.disarm()
-            }
-
-            // Phase 2 fallback: actionable notification (or direct AA Settings on explicit tap)
+            // Fallback: open AA Settings on explicit tap, or post 1-tap reminder notification
             if (trigger == Trigger.MANUAL || trigger == Trigger.TILE) {
                 AndroidAutoServer.openSettings(appContext)
             } else {
@@ -116,26 +92,6 @@ object HeadUnitAutoStarter {
         } finally {
             running.set(false)
         }
-    }
-
-    /**
-     * One-tap guided assist from Setup: if Accessibility helper is enabled, arms it to scroll to
-     * Version, tap 10 times, confirm Developer Settings, and start the head unit server.
-     * Otherwise opens Android Auto Settings normally for manual tapping.
-     */
-    fun assistEnableDeveloperModeAndStart(context: Context): Boolean {
-        val appContext = context.applicationContext
-        if (AppSettings.accessibilityAutoStartEnabled(appContext) &&
-            HeadUnitAutoStartService.isEnabled(appContext)
-        ) {
-            HeadUnitAutoStartService.arm(HeadUnitAutoStartService.Mode.ENABLE_DEV_AND_START)
-        }
-        return AndroidAutoServer.openSettings(appContext)
-    }
-
-    fun isDeviceLocked(context: Context): Boolean {
-        val km = context.getSystemService(KeyguardManager::class.java) ?: return false
-        return km.isKeyguardLocked
     }
 
     fun postBootReminder(context: Context) {

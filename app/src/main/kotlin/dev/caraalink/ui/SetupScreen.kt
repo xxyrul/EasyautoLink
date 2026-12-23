@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -25,27 +26,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,28 +68,64 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.caraalink.R
 import dev.caraalink.aa.AndroidAutoServer
+import dev.caraalink.aa.HeadUnitAutoStarter
 import dev.caraalink.settings.AppSettings
+import dev.caraalink.shizuku.RootStatus
+import dev.caraalink.shizuku.ShizukuClient
+import dev.caraalink.shizuku.ShizukuStatus
 import dev.caraalink.ui.theme.ExpressiveMotion
 import dev.caraalink.ui.theme.LocalStatusColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val SETUP_PERMISSIONS = buildList {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(Manifest.permission.BLUETOOTH_CONNECT)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.NEARBY_WIFI_DEVICES)
-    add(Manifest.permission.ACCESS_FINE_LOCATION)
-    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-    add(Manifest.permission.RECORD_AUDIO)
-}.toTypedArray()
-
 private fun Context.granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+private fun locationAndWifiGranted(context: Context): Boolean {
+    val hasLoc = context.granted(Manifest.permission.ACCESS_COARSE_LOCATION) ||
+        context.granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    val hasNearby = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.granted(Manifest.permission.NEARBY_WIFI_DEVICES)
+    } else {
+        true
+    }
+    return hasLoc && hasNearby
+}
+
+private fun bluetoothGranted(context: Context): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.granted(Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        true
+    }
 
 fun permissionsGranted(context: Context): Boolean =
     NotificationManagerCompat.from(context).areNotificationsEnabled() &&
         (context.granted(Manifest.permission.ACCESS_COARSE_LOCATION) || context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) &&
         context.granted(Manifest.permission.RECORD_AUDIO)
+
+private fun missingRequiredPermissions(context: Context): Array<String> = buildList {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !NotificationManagerCompat.from(context).areNotificationsEnabled()
+    ) {
+        add(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !context.granted(Manifest.permission.NEARBY_WIFI_DEVICES)
+    ) {
+        add(Manifest.permission.NEARBY_WIFI_DEVICES)
+    }
+    if (!context.granted(Manifest.permission.ACCESS_FINE_LOCATION) &&
+        !context.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    ) {
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
+    if (!context.granted(Manifest.permission.RECORD_AUDIO)) {
+        add(Manifest.permission.RECORD_AUDIO)
+    }
+}.toTypedArray()
 
 private fun progress(context: Context, serverRunning: Boolean) = SetupProgress(
     permissionsGranted = permissionsGranted(context),
@@ -96,14 +144,21 @@ fun SetupScreen(
     onOpenBatterySettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     val status = LocalStatusColors.current
     var step by remember { mutableIntStateOf(progress(context, serverRunning = false).currentStep()) }
-    var requested by rememberSaveable { mutableStateOf(false) }
+    var permTick by remember { mutableIntStateOf(0) }
+    var requestedBatch by rememberSaveable { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    val shizukuStatus by ShizukuClient.status.collectAsState()
+    val rootStatus by ShizukuClient.rootStatus.collectAsState()
 
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ShizukuClient.refreshStatus(context)
+            permTick++
             while (true) {
                 val running = withContext(Dispatchers.IO) { AndroidAutoServer.isRunning() }
                 step = progress(context, running).currentStep()
@@ -118,8 +173,14 @@ fun SetupScreen(
     }
 
     val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        requested = true
+        permTick++
     }
+
+    // Re-read live permission states whenever permTick increments.
+    val notifOk = remember(permTick) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val locWifiOk = remember(permTick) { locationAndWifiGranted(context) }
+    val micOk = remember(permTick) { context.granted(Manifest.permission.RECORD_AUDIO) }
+    val btOk = remember(permTick) { bluetoothGranted(context) }
 
     Column(
         Modifier
@@ -141,22 +202,128 @@ fun SetupScreen(
             Spacer(Modifier.height(20.dp))
 
             StepCard(1, step, R.string.setup_perm_title, R.string.setup_perm_body) {
-                ExpressivePrimaryButton(stringResource(R.string.setup_perm_button), {
-                    if (requested) {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Column(Modifier.fillMaxWidth()) {
+                    PermissionExplainRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        title = stringResource(R.string.setup_perm_notif_title),
+                        reason = stringResource(R.string.setup_perm_notif_desc),
+                        granted = notifOk,
+                        optional = false,
+                        onAllow = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                askPermissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                            } else {
+                                openAppSettings(context)
+                            }
+                        },
+                    )
+                    HorizontalDivider(color = status.cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                    PermissionExplainRow(
+                        icon = Icons.Rounded.LocationOn,
+                        title = stringResource(R.string.setup_perm_wifi_loc_title),
+                        reason = stringResource(R.string.setup_perm_wifi_loc_desc),
+                        granted = locWifiOk,
+                        optional = false,
+                        onAllow = {
+                            val req = buildList {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                                }
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            }.toTypedArray()
+                            askPermissions.launch(req)
+                        },
+                    )
+                    HorizontalDivider(color = status.cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                    PermissionExplainRow(
+                        icon = Icons.Rounded.Mic,
+                        title = stringResource(R.string.setup_perm_mic_title),
+                        reason = stringResource(R.string.setup_perm_mic_desc),
+                        granted = micOk,
+                        optional = false,
+                        onAllow = { askPermissions.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        HorizontalDivider(color = status.cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                        PermissionExplainRow(
+                            icon = Icons.Rounded.Bluetooth,
+                            title = stringResource(R.string.setup_perm_bt_title),
+                            reason = stringResource(R.string.setup_perm_bt_desc),
+                            granted = btOk,
+                            optional = true,
+                            onAllow = { askPermissions.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT)) },
                         )
-                    } else {
-                        askPermissions.launch(SETUP_PERMISSIONS)
                     }
-                })
+
+                    // Show Shizuku only when Shizuku is running on this phone (never clutters stock phones).
+                    val shizukuRunning = shizukuStatus in setOf(
+                        ShizukuStatus.PERMISSION_REQUIRED,
+                        ShizukuStatus.READY_SHELL,
+                        ShizukuStatus.READY_ROOT,
+                    )
+                    if (shizukuRunning) {
+                        HorizontalDivider(color = status.cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                        PermissionExplainRow(
+                            icon = Icons.Rounded.Terminal,
+                            title = stringResource(R.string.setup_perm_shizuku_title),
+                            reason = stringResource(R.string.setup_perm_shizuku_desc),
+                            granted = shizukuStatus == ShizukuStatus.READY_SHELL || shizukuStatus == ShizukuStatus.READY_ROOT,
+                            optional = true,
+                            onAllow = { ShizukuClient.requestPermission() },
+                        )
+                    } else if (rootStatus != RootStatus.UNAVAILABLE) {
+                        // Show Root only when `su` is detected on this phone.
+                        HorizontalDivider(color = status.cardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                        PermissionExplainRow(
+                            icon = Icons.Rounded.Terminal,
+                            title = stringResource(R.string.setup_perm_root_title),
+                            reason = stringResource(R.string.setup_perm_root_desc),
+                            granted = rootStatus == RootStatus.GRANTED,
+                            optional = true,
+                            onAllow = {
+                                scope.launch {
+                                    val next = withContext(Dispatchers.IO) { ShizukuClient.requestOrVerifyRootAccess() }
+                                    val msg = if (next == RootStatus.GRANTED) {
+                                        "Root access granted"
+                                    } else {
+                                        "Grant EasyautoLink in Magisk / KernelSU / APatch Manager"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    val missing = missingRequiredPermissions(context)
+                    ExpressivePrimaryButton(
+                        text = stringResource(R.string.setup_perm_allow_required),
+                        onClick = {
+                            if (missing.isEmpty() || requestedBatch) {
+                                openAppSettings(context)
+                            } else {
+                                requestedBatch = true
+                                askPermissions.launch(missing)
+                            }
+                        },
+                    )
+                    if (requestedBatch) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            ExpressiveQuietLink(
+                                text = stringResource(R.string.setup_perm_open_settings),
+                                onClick = { openAppSettings(context) },
+                            )
+                        }
+                    }
+                }
             }
             StepCard(2, step, R.string.setup_dev_title, R.string.setup_dev_body) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ExpressivePrimaryButton(
                         stringResource(R.string.open_aa),
-                        { dev.caraalink.aa.HeadUnitAutoStarter.assistEnableDeveloperModeAndStart(context) },
+                        { AndroidAutoServer.openSettings(context) },
                     )
                     Spacer(Modifier.height(4.dp))
                     ExpressiveQuietLink(
@@ -174,9 +341,9 @@ fun SetupScreen(
                     Spacer(Modifier.height(14.dp))
                     ExpressivePrimaryButton(stringResource(R.string.open_aa), {
                         Thread({
-                            dev.caraalink.aa.HeadUnitAutoStarter.ensureServerRunning(
+                            HeadUnitAutoStarter.ensureServerRunning(
                                 context.applicationContext,
-                                dev.caraalink.aa.HeadUnitAutoStarter.Trigger.MANUAL,
+                                HeadUnitAutoStarter.Trigger.MANUAL,
                             )
                         }, "SetupAutoStart").start()
                     })
@@ -209,6 +376,79 @@ fun SetupScreen(
     }
 }
 
+private fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+@Composable
+private fun PermissionExplainRow(
+    icon: ImageVector,
+    title: String,
+    reason: String,
+    granted: Boolean,
+    optional: Boolean,
+    onAllow: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (granted) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (optional) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.setup_perm_optional_tag),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        if (granted) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = stringResource(R.string.setup_perm_allowed),
+                tint = colors.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            TextButton(onClick = onAllow) {
+                Text(
+                    text = stringResource(R.string.setup_perm_allow_one),
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun StepCard(
     number: Int,
@@ -228,52 +468,57 @@ private fun StepCard(
             .fillMaxWidth()
             .padding(bottom = 12.dp)
             .clip(shape)
-            .background(if (active) colors.surfaceContainerHigh else colors.surfaceContainer)
+            .background(if (active) colors.surfaceContainer else colors.surfaceContainerLow)
             .border(
-                BorderStroke(if (active) 1.5.dp else 1.dp, if (active) colors.primary else status.cardBorder),
+                BorderStroke(if (active) 1.5.dp else 1.dp, if (active) colors.primary.copy(alpha = 0.45f) else status.cardBorder),
                 shape,
             )
             .animateContentSize(ExpressiveMotion.defaultSpatial())
-            .padding(18.dp),
+            .padding(20.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(
-                Modifier
-                    .size(34.dp)
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
                     .background(
                         when {
                             done -> colors.primary
                             active -> colors.primaryContainer
-                            else -> colors.surfaceVariant
+                            else -> colors.surfaceContainerHigh
                         },
-                        CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (done) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(18.dp))
                 } else {
                     Text(
                         number.toString(),
-                        style = MaterialTheme.typography.labelLarge,
                         color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
             }
-            Column(Modifier.weight(1f)) {
+            Text(
+                text = stringResource(title),
+                color = if (done) colors.onSurfaceVariant else colors.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+            )
+        }
+        AnimatedVisibility(visible = active) {
+            Column {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    stringResource(title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (done || active) colors.onSurface else colors.onSurfaceVariant,
+                    text = stringResource(body),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                AnimatedVisibility(visible = active && action != null) {
-                    Column {
-                        Spacer(Modifier.height(14.dp))
-                        action?.invoke()
-                    }
+                if (action != null) {
+                    Spacer(Modifier.height(16.dp))
+                    action()
                 }
             }
         }

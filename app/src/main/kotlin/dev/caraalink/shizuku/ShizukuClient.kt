@@ -26,6 +26,12 @@ enum class ShizukuStatus {
     READY_ROOT,
 }
 
+enum class RootStatus {
+    UNAVAILABLE,
+    AVAILABLE_UNGRANTED,
+    GRANTED,
+}
+
 data class ShellResult(
     val exitCode: Int,
     val stdout: String,
@@ -82,6 +88,11 @@ object ShizukuClient {
 
     private val _status = MutableStateFlow(ShizukuStatus.NOT_RUNNING)
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
+
+    private val _rootStatus = MutableStateFlow(
+        if (isRootBinaryAvailable()) RootStatus.AVAILABLE_UNGRANTED else RootStatus.UNAVAILABLE,
+    )
+    val rootStatus: StateFlow<RootStatus> = _rootStatus.asStateFlow()
 
     private val deathRecipient = IBinder.DeathRecipient {
         Log.i(TAG, "Shizuku binder died")
@@ -227,18 +238,42 @@ object ShizukuClient {
         }
     }
 
-    /** Direct `su` fallback for rooted devices that don't have Shizuku installed. */
-    fun isRootBinaryAvailable(): Boolean = listOf(
-        "/system/bin/su",
-        "/system/xbin/su",
-        "/sbin/su",
-        "/su/bin/su",
-        "/data/adb/ksu/bin/su",
-        "/data/adb/ap/bin/su",
-    ).any { File(it).exists() }
+    /** Checks standard paths and PATH for a `su` binary (non-invasive, never prompts). */
+    fun isRootBinaryAvailable(): Boolean {
+        val staticPaths = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/su/bin/su",
+            "/data/adb/ksu/bin/su",
+            "/data/adb/ap/bin/su",
+        )
+        if (staticPaths.any { runCatching { File(it).exists() }.getOrDefault(false) }) return true
+        val envPath = System.getenv("PATH").orEmpty()
+        return envPath.split(':').any { dir ->
+            dir.isNotBlank() && runCatching { File(dir, "su").exists() }.getOrDefault(false)
+        }
+    }
+
+    fun isRootGranted(): Boolean = _rootStatus.value == RootStatus.GRANTED
+
+    /**
+     * Runs `su -c id` off the main thread. On Magisk this triggers the Superuser grant dialog;
+     * on KernelSU / APatch it succeeds once EasyautoLink is granted in the root manager.
+     */
+    fun requestOrVerifyRootAccess(timeoutMs: Long = 10_000L): RootStatus {
+        val res = execRoot("id", timeoutMs = timeoutMs)
+        val granted = res != null && res.isSuccess && res.stdout.contains("uid=0")
+        val next = when {
+            granted -> RootStatus.GRANTED
+            isRootBinaryAvailable() -> RootStatus.AVAILABLE_UNGRANTED
+            else -> RootStatus.UNAVAILABLE
+        }
+        _rootStatus.value = next
+        return next
+    }
 
     fun execRoot(shellCommand: String, timeoutMs: Long = 5_000L): ShellResult? {
-        if (!isRootBinaryAvailable()) return null
         return runCatching {
             val proc = ProcessBuilder("su", "-c", shellCommand).start()
             val finished = proc.waitFor(timeoutMs, TimeUnit.MILLISECONDS)

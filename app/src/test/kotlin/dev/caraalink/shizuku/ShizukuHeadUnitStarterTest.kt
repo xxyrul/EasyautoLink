@@ -20,19 +20,4 @@ class ShizukuHeadUnitStarterTest {
         assertTrue(candidates.contains("com.google.android.projection.gearhead/com.google.android.apps.auto.dhu.CustomDhuService"))
         assertEquals(candidates.distinct().size, candidates.size)
     }
-
-    @Test
-    fun mergesAccessibilityServicesWithoutClobberingOrDuplicating() {
-        val mine = "io.github.xxyrul.easyautolink/dev.caraalink.aa.HeadUnitAutoStartService"
-        assertEquals(mine, ShizukuHeadUnitStarter.mergeEnabledAccessibilityServices(null, mine))
-        assertEquals(mine, ShizukuHeadUnitStarter.mergeEnabledAccessibilityServices("null", mine))
-        assertEquals(
-            "com.other/.Svc:$mine",
-            ShizukuHeadUnitStarter.mergeEnabledAccessibilityServices("com.other/.Svc", mine),
-        )
-        assertEquals(
-            "com.other/.Svc:$mine",
-            ShizukuHeadUnitStarter.mergeEnabledAccessibilityServices("com.other/.Svc:$mine", mine),
-        )
-    }
 }
