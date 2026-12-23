@@ -498,7 +498,14 @@ private fun HomePrimaryActions(
         HomeState.CONNECTED ->
             ExpressivePrimaryButton(stringResource(R.string.home_disconnect), { stopLink(context) })
         HomeState.NEEDS_TAP, HomeState.NOT_RESPONDING ->
-            ExpressiveAmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+            ExpressiveAmberButton(stringResource(R.string.open_aa), {
+                Thread({
+                    dev.caraalink.aa.HeadUnitAutoStarter.ensureServerRunning(
+                        context.applicationContext,
+                        dev.caraalink.aa.HeadUnitAutoStarter.Trigger.MANUAL,
+                    )
+                }, "HomeAutoStart").start()
+            })
         HomeState.NOT_FOUND -> {
             ExpressivePrimaryButton(stringResource(R.string.home_try_again), { retryWireless(context, connection) })
             Spacer(Modifier.height(4.dp))

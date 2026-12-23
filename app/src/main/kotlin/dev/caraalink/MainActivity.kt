@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
                             liveUpdatesSub = LiveUpdateNotification.settingsSubtitle(this@MainActivity)
                             btAutoStart = AppSettings.btAutoStartEnabled(this@MainActivity)
                             btCarName = AppSettings.btCarName(this@MainActivity)
+                            dev.caraalink.shizuku.ShizukuClient.refreshStatus(this@MainActivity)
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)

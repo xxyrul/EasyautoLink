@@ -120,6 +120,8 @@ object AaServiceDiscovery {
         val driverPosition: Int = DRIVER_POSITION_LEFT,
         /** Declare only the required system sink, so AA plays media and guidance on the phone itself. */
         val phoneMediaAudio: Boolean = false,
+        /** Non-destructive vehicle profile counter rotated by Settings > Reset AA Car Profile. */
+        val profileGeneration: Int = 0,
     )
 
     /**
@@ -231,6 +233,7 @@ object AaServiceDiscovery {
             touchHeight = (resolution.height - heightMargin).coerceAtLeast(1),
             widthMargin = widthMargin, heightMargin = heightMargin,
             phoneMediaAudio = AppSettings.aaAudioRoute(context) == AppSettings.AaAudioRoute.PHONE_DIRECT,
+            profileGeneration = AppSettings.aaProfileGeneration(context),
         )
     }
 
@@ -353,15 +356,17 @@ object AaServiceDiscovery {
             .message(1, ping) // ping_configuration
             .build()
 
+        val vehicleId = if (config.profileGeneration > 0) "caraalink-${config.profileGeneration}" else "caraalink"
+        val headUnitModel = if (config.profileGeneration > 0) "EasyautoLink #${config.profileGeneration}" else "EasyautoLink"
         val headUnitInfo = AaProtobuf.Writer()
             .string(1, "EasyautoLink")   // make
             .string(2, "Universal")      // model
             .string(3, "2026")           // year
-            .string(4, "caraalink")      // vehicle_id
+            .string(4, vehicleId)        // vehicle_id
             .string(5, "EasyautoLink")   // head_unit_make
-            .string(6, "EasyautoLink")   // head_unit_model
+            .string(6, headUnitModel)    // head_unit_model
             .string(7, "1")              // head_unit_software_build
-            .string(8, "2.0.0")          // head_unit_software_version
+            .string(8, dev.caraalink.BuildConfig.VERSION_NAME) // head_unit_software_version
             .build()
 
         // SensorSourceService.sensors (field 1, repeated Sensor{sensor_type=1

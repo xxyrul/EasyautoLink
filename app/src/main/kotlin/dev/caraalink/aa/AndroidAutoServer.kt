@@ -15,7 +15,7 @@ import dev.caraalink.video.CarScreen
 /** Android Auto's developer head unit server: detection, opening its settings, and the "needs a tap" notification. */
 object AndroidAutoServer {
     const val PORT = 5277
-    private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
+    const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
     private const val CHANNEL_ID = "aa_needs_tap"
     private const val NOTIFICATION_ID = 3
 
@@ -39,6 +39,15 @@ object AndroidAutoServer {
 
     fun openSettings(context: Context): Boolean {
         val intent = settingsIntent(context) ?: return false
+        return runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /** Opens Android Auto's system App Info page so the user can set Battery to Unrestricted. */
+    fun openAndroidAutoAppInfo(context: Context): Boolean {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$ANDROID_AUTO_PACKAGE"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 

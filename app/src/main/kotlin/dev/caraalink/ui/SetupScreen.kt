@@ -154,7 +154,10 @@ fun SetupScreen(
             }
             StepCard(2, step, R.string.setup_dev_title, R.string.setup_dev_body) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ExpressivePrimaryButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+                    ExpressivePrimaryButton(
+                        stringResource(R.string.open_aa),
+                        { dev.caraalink.aa.HeadUnitAutoStarter.assistEnableDeveloperModeAndStart(context) },
+                    )
                     Spacer(Modifier.height(4.dp))
                     ExpressiveQuietLink(
                         text = stringResource(R.string.setup_dev_done),
@@ -169,7 +172,14 @@ fun SetupScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     MenuHint(stringResource(R.string.menu_start_server))
                     Spacer(Modifier.height(14.dp))
-                    ExpressivePrimaryButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+                    ExpressivePrimaryButton(stringResource(R.string.open_aa), {
+                        Thread({
+                            dev.caraalink.aa.HeadUnitAutoStarter.ensureServerRunning(
+                                context.applicationContext,
+                                dev.caraalink.aa.HeadUnitAutoStarter.Trigger.MANUAL,
+                            )
+                        }, "SetupAutoStart").start()
+                    })
                 }
             }
             StepCard(4, step, R.string.setup_car_title, R.string.setup_car_body) {

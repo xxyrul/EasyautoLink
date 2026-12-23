@@ -199,6 +199,7 @@ class UsbLinkForegroundService : Service() {
                         btAddress = btAddress,
                         targetBtAddress = AppSettings.btCarAddress(this),
                         snapshot = ConnectionStateHolder.snapshot,
+                        keepActiveWhileStreaming = AppSettings.btKeepActiveWhileStreaming(this),
                     )
                 ) {
                     btDisconnectRunnable?.let { handler.removeCallbacks(it) }

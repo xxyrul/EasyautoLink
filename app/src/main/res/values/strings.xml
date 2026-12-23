@@ -223,4 +223,53 @@
     <string name="update_download_anyway">Download anyway</string>
     <string name="update_unknown_apps_hint">Allow EasyautoLink to install updates, then tap Install again.</string>
     <string name="update_got_it">Got it</string>
+
+    <!-- Smooth connection: Accessibility, Boot recovery, QS Tile, Profile reset, Shizuku -->
+    <string name="accessibility_service_label">EasyautoLink Auto-Starter</string>
+    <string name="accessibility_service_desc">Optional helper that only watches Android Auto settings when requested by EasyautoLink to tap \"Start head unit server\" automatically. Never reads other apps.</string>
+    <string name="boot_reminder_channel">Phone restart reminders</string>
+    <string name="boot_reminder_title">Phone restarted · Android Auto server is off</string>
+    <string name="boot_reminder_text">Tap to open Android Auto and start the head unit server before you drive.</string>
+
+    <string name="tile_connected">Connected</string>
+    <string name="tile_connected_usb">Connected · USB</string>
+    <string name="tile_connected_wireless">Connected · Wireless</string>
+    <string name="tile_connecting">Connecting…</string>
+    <string name="tile_server_off">AA server off</string>
+    <string name="tile_ready">Ready</string>
+
+    <string name="settings_section_smooth">Smooth connection</string>
+    <string name="settings_a11y_title">Auto-start AA server</string>
+    <string name="settings_a11y_sub_active">Active · taps Start head unit server automatically</string>
+    <string name="settings_a11y_sub_paused">Granted · paused (tap to resume)</string>
+    <string name="settings_a11y_sub_off">Off · enable Accessibility helper for hands-free restarts</string>
+    <string name="settings_a11y_dialog_body">EasyautoLink can automatically open Android Auto settings, tap ⋮ → Start head unit server, and return.\n\nThis service is scoped strictly to Android Auto and stays idle unless EasyautoLink needs the server started.\n\nOn Android 13+, if the switch is greyed out, open App info → ⋮ → Allow restricted settings first (or use Shizuku 1-tap setup).</string>
+    <string name="settings_a11y_open">Open Accessibility</string>
+    <string name="settings_a11y_app_info">App info</string>
+    <string name="settings_a11y_enable_toggle">Auto-start when needed</string>
+
+    <string name="settings_shizuku_title">Shizuku / Root direct start</string>
+    <string name="settings_shizuku_ready_root">Ready (Root) · silent background server start</string>
+    <string name="settings_shizuku_ready_shell">Ready (Shizuku) · 1-tap helper setup available</string>
+    <string name="settings_shizuku_perm">Shizuku running · tap to grant permission</string>
+    <string name="settings_shizuku_not_running">Shizuku installed · open Shizuku to start it</string>
+    <string name="settings_shizuku_not_installed">Optional · install Shizuku for automated setup</string>
+    <string name="settings_shizuku_dialog_body">When Shizuku (or Root) is authorized, EasyautoLink attempts a silent background server start first, and can automatically grant Accessibility + Unrestricted battery permissions in one tap without hitting Android\'s Restricted Settings block.</string>
+    <string name="settings_shizuku_grant">Grant permission</string>
+    <string name="settings_shizuku_open">Open Shizuku</string>
+    <string name="settings_shizuku_one_tap">Auto-grant Accessibility &amp; Battery</string>
+    <string name="settings_shizuku_test">Try start AA server now</string>
+    <string name="settings_shizuku_enable_toggle">Try Shizuku / Root first</string>
+
+    <string name="settings_boot_check_title">Check AA server after reboot</string>
+    <string name="settings_boot_check_sub">Auto-starts or reminds you after phone restarts</string>
+    <string name="settings_bt_keep_alive_title">Keep wireless on brief BT drop</string>
+    <string name="settings_bt_keep_alive_sub">Don\'t stop an active drive if Bluetooth blips briefly</string>
+    <string name="settings_aa_battery_title">Android Auto battery</string>
+    <string name="settings_aa_battery_sub">Set Android Auto to Unrestricted to prevent screen-off drops</string>
+    <string name="settings_reset_profile_title">Reset AA car profile</string>
+    <string name="settings_reset_profile_sub">Fixes stuck \"waiting for stream\" without wiping Android Auto</string>
+    <string name="settings_reset_profile_confirm">This gives EasyautoLink a fresh vehicle ID so Android Auto recreates its car profile on the next connection. None of your apps or saved cars are erased.</string>
+    <string name="settings_reset_profile_action">Reset profile</string>
+    <string name="setup_auto_dev_helper">Hands-free helper</string>
 </resources>
