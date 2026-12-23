@@ -352,6 +352,7 @@ fun SoftwareUpdateScreen(onBack: () -> Unit) {
                 onCheckedChange = {
                     notifyEnabled = it
                     AppSettings.setUpdateNotifyEnabled(context, it)
+                    UpdateManager.syncBackgroundSchedule(context)
                 },
             )
         }
@@ -370,6 +371,7 @@ fun SoftwareUpdateScreen(onBack: () -> Unit) {
                                 .clickable {
                                     frequency = freq
                                     AppSettings.setUpdateFrequency(context, freq)
+                                    UpdateManager.syncBackgroundSchedule(context)
                                     showFreqDialog = false
                                 }
                                 .padding(vertical = 8.dp),
@@ -378,6 +380,7 @@ fun SoftwareUpdateScreen(onBack: () -> Unit) {
                             RadioButton(selected = frequency == freq, onClick = {
                                 frequency = freq
                                 AppSettings.setUpdateFrequency(context, freq)
+                                UpdateManager.syncBackgroundSchedule(context)
                                 showFreqDialog = false
                             })
                             Spacer(Modifier.width(8.dp))

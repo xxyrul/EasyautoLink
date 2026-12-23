@@ -221,6 +221,12 @@ object AppSettings {
     fun setLastUpdateCheckAt(context: Context, atMs: Long) =
         prefs(context).edit().putLong("update_last_check_at", atMs).apply()
 
+    fun lastNotifiedUpdateTag(context: Context): String? =
+        prefs(context).getString("update_last_notified_tag", null)
+
+    fun setLastNotifiedUpdateTag(context: Context, tag: String) =
+        prefs(context).edit().putString("update_last_notified_tag", tag).apply()
+
     fun lastSeenVersionCode(context: Context): Int =
         prefs(context).getInt("update_last_seen_version_code", 0)
 

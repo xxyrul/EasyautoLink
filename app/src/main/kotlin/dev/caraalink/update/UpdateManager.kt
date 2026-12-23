@@ -43,6 +43,7 @@ object UpdateManager {
 
     private const val TAG = "UpdateManager"
     private const val CHANNEL_ID = "easyautolink_updates"
+    private const val AVAILABLE_CHANNEL_ID = "easyautolink_updates_available"
     private const val AVAILABLE_NOTIFICATION_ID = 10
     private const val DOWNLOAD_NOTIFICATION_ID = 11
     private const val DAY_MS = 24L * 60L * 60L * 1000L
@@ -66,7 +67,12 @@ object UpdateManager {
     private fun partFile(context: Context) = File(updatesDir(context), "update.apk.part")
     private fun verifiedApkFile(context: Context) = File(updatesDir(context), "EasyautoLink-update.apk")
 
+    fun syncBackgroundSchedule(context: Context) {
+        UpdateCheckJobService.syncSchedule(context)
+    }
+
     fun checkIfDue(context: Context) {
+        syncBackgroundSchedule(context)
         val freq = AppSettings.updateFrequency(context)
         val interval = when (freq) {
             UpdateFrequency.DAILY -> DAY_MS
@@ -79,55 +85,62 @@ object UpdateManager {
         }
     }
 
-    fun checkNow(context: Context, manual: Boolean) {
+    fun checkNow(context: Context, manual: Boolean, onComplete: (() -> Unit)? = null) {
         val appContext = context.applicationContext
-        if (_state.value is UpdateUiState.Downloading || _state.value is UpdateUiState.Verifying) return
+        if (_state.value is UpdateUiState.Downloading || _state.value is UpdateUiState.Verifying) {
+            onComplete?.invoke()
+            return
+        }
         _state.value = UpdateUiState.Checking
 
         Thread({
-            val includePrereleases = AppSettings.updateBetaChannel(appContext)
-            val endpoint = if (includePrereleases) {
-                "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=10"
-            } else {
-                "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
-            }
-            val result = runCatching {
-                val body = httpGet(endpoint) ?: return@runCatching null
-                val parsed = UpdateVerifier.selectLatestRelease(body, includePrereleases) ?: return@runCatching null
-                val release = if (parsed.expectedSha256 == null && parsed.sha256AssetUrl != null) {
-                    val shaBody = runCatching { httpGet(parsed.sha256AssetUrl) }.getOrNull()
-                    val resolved = shaBody?.let { UpdateVerifier.parseSha256Text(it, parsed.apkName) }
-                    parsed.copy(expectedSha256 = resolved)
+            try {
+                val includePrereleases = AppSettings.updateBetaChannel(appContext)
+                val endpoint = if (includePrereleases) {
+                    "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=10"
                 } else {
-                    parsed
+                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
                 }
-                if (UpdateVerifier.isNewer(release.version, BuildConfig.VERSION_NAME)) release else null
-            }
+                val result = runCatching {
+                    val body = httpGet(endpoint) ?: return@runCatching null
+                    val parsed = UpdateVerifier.selectLatestRelease(body, includePrereleases) ?: return@runCatching null
+                    val release = if (parsed.expectedSha256 == null && parsed.sha256AssetUrl != null) {
+                        val shaBody = runCatching { httpGet(parsed.sha256AssetUrl) }.getOrNull()
+                        val resolved = shaBody?.let { UpdateVerifier.parseSha256Text(it, parsed.apkName) }
+                        parsed.copy(expectedSha256 = resolved)
+                    } else {
+                        parsed
+                    }
+                    if (UpdateVerifier.isNewer(release.version, BuildConfig.VERSION_NAME)) release else null
+                }
 
-            val now = System.currentTimeMillis()
-            if (result.isSuccess) {
-                AppSettings.setLastUpdateCheckAt(appContext, now)
-                val release = result.getOrNull()
-                if (release != null) {
-                    _hasAvailableUpdate.value = true
-                    _state.value = UpdateUiState.Available(release)
-                    logger(appContext).log("update available: ${release.tagName}")
-                    if (!manual && AppSettings.updateNotifyEnabled(appContext)) {
-                        notifyUpdateAvailable(appContext, release)
+                val now = System.currentTimeMillis()
+                if (result.isSuccess) {
+                    AppSettings.setLastUpdateCheckAt(appContext, now)
+                    val release = result.getOrNull()
+                    if (release != null) {
+                        _hasAvailableUpdate.value = true
+                        _state.value = UpdateUiState.Available(release)
+                        logger(appContext).log("update available: ${release.tagName}")
+                        if (!manual && AppSettings.updateNotifyEnabled(appContext)) {
+                            notifyUpdateAvailable(appContext, release)
+                        }
+                    } else {
+                        _hasAvailableUpdate.value = false
+                        _state.value = UpdateUiState.UpToDate(now)
+                        logger(appContext).log("already up to date (${BuildConfig.VERSION_NAME})")
                     }
                 } else {
-                    _hasAvailableUpdate.value = false
-                    _state.value = UpdateUiState.UpToDate(now)
-                    logger(appContext).log("already up to date (${BuildConfig.VERSION_NAME})")
+                    val err = result.exceptionOrNull()?.message ?: "Could not reach GitHub"
+                    logger(appContext).log("update check failed: $err")
+                    if (manual) {
+                        _state.value = UpdateUiState.Error("Update check failed: $err")
+                    } else {
+                        _state.value = UpdateUiState.Idle
+                    }
                 }
-            } else {
-                val err = result.exceptionOrNull()?.message ?: "Could not reach GitHub"
-                logger(appContext).log("update check failed: $err")
-                if (manual) {
-                    _state.value = UpdateUiState.Error("Update check failed: $err")
-                } else {
-                    _state.value = UpdateUiState.Idle
-                }
+            } finally {
+                onComplete?.invoke()
             }
         }, "UpdateCheck").start()
     }
@@ -372,7 +385,7 @@ object UpdateManager {
 
     private fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
+        val downloadChannel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.update_channel_name),
             NotificationManager.IMPORTANCE_LOW,
@@ -380,10 +393,19 @@ object UpdateManager {
             setSound(null, null)
             enableVibration(false)
         }
-        manager.createNotificationChannel(channel)
+        val availableChannel = NotificationChannel(
+            AVAILABLE_CHANNEL_ID,
+            context.getString(R.string.update_available_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        manager.createNotificationChannel(downloadChannel)
+        manager.createNotificationChannel(availableChannel)
     }
 
     private fun notifyUpdateAvailable(context: Context, release: ReleaseInfo) {
+        val tag = release.tagName.ifBlank { release.version }
+        if (AppSettings.lastNotifiedUpdateTag(context) == tag) return
+
         ensureChannel(context)
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN_SCREEN, "updates")
@@ -394,14 +416,28 @@ object UpdateManager {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+        val preview = release.notes
+            .lineSequence()
+            .map { it.trim().trimStart('#', '-', '*', '•', ' ') }
+            .filter { it.isNotEmpty() }
+            .take(3)
+            .joinToString("\n")
+            .take(240)
+        val summary = "Tap to review release notes and install"
+        val builder = NotificationCompat.Builder(context, AVAILABLE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bridge)
             .setContentTitle(context.getString(R.string.update_available_title, release.version))
-            .setContentText("Tap to review release notes and install")
+            .setContentText(preview.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: summary)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .build()
-        runCatching { context.getSystemService(NotificationManager::class.java).notify(AVAILABLE_NOTIFICATION_ID, n) }
+        if (preview.isNotBlank()) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+        }
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).notify(AVAILABLE_NOTIFICATION_ID, builder.build())
+            AppSettings.setLastNotifiedUpdateTag(context, tag)
+        }
     }
 
     private fun updateDownloadNotification(

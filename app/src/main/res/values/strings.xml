@@ -189,7 +189,8 @@
 
     <!-- Software update screen -->
     <string name="update_title">Software update</string>
-    <string name="update_channel_name">App updates</string>
+    <string name="update_channel_name">Update downloads</string>
+    <string name="update_available_channel_name">New version alerts</string>
     <string name="update_up_to_date">You\'re up to date</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_available_title">EasyautoLink %1$s available</string>
