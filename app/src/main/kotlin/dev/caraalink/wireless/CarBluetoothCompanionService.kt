@@ -15,6 +15,7 @@ import dev.caraalink.service.UsbLinkForegroundService
 @RequiresApi(Build.VERSION_CODES.S)
 class CarBluetoothCompanionService : CompanionDeviceService() {
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         val address = associationInfo.deviceMacAddress?.toString() ?: return
         dispatch(UsbLinkForegroundService.ACTION_BT_CONNECTED, address)
@@ -27,6 +28,7 @@ class CarBluetoothCompanionService : CompanionDeviceService() {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         val address = associationInfo.deviceMacAddress?.toString() ?: return
         dispatch(UsbLinkForegroundService.ACTION_BT_DISCONNECTED, address)

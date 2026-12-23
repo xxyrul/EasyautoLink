@@ -520,13 +520,16 @@ fun SendLogsLink() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Spacer(Modifier.height(2.dp))
-    ExpressiveQuietLink(stringResource(R.string.home_send_logs)) {
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { DiagnosticLogger(context, "app").shareAllLogsIntent() } }
-                .onSuccess { context.startActivity(Intent.createChooser(it, null)) }
-                .onFailure { Toast.makeText(context, it.toString(), Toast.LENGTH_LONG).show() }
-        }
-    }
+    ExpressiveQuietLink(
+        text = stringResource(R.string.home_send_logs),
+        onClick = {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { DiagnosticLogger(context, "app").shareAllLogsIntent() } }
+                    .onSuccess { context.startActivity(Intent.createChooser(it, null)) }
+                    .onFailure { Toast.makeText(context, it.toString(), Toast.LENGTH_LONG).show() }
+            }
+        },
+    )
 }
 
 /** A device with the remembered car's name, one tap away. */

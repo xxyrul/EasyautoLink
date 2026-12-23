@@ -156,10 +156,13 @@ fun SetupScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ExpressivePrimaryButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
                     Spacer(Modifier.height(4.dp))
-                    ExpressiveQuietLink(stringResource(R.string.setup_dev_done)) {
-                        AppSettings.setDevModeConfirmed(context, true)
-                        step = 3
-                    }
+                    ExpressiveQuietLink(
+                        text = stringResource(R.string.setup_dev_done),
+                        onClick = {
+                            AppSettings.setDevModeConfirmed(context, true)
+                            step = 3
+                        },
+                    )
                 }
             }
             StepCard(3, step, R.string.setup_server_title, R.string.setup_server_body) {

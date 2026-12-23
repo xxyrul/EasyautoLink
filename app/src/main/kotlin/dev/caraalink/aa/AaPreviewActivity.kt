@@ -125,8 +125,4 @@ class AaPreviewActivity : Activity() {
 
         setContentView(root)
     }
-
-    override fun onBackPressed() {
-        finish()
-    }
 }
