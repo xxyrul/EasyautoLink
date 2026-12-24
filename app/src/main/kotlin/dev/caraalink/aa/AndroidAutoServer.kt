@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -20,7 +22,7 @@ import dev.caraalink.video.CarScreen
 object AndroidAutoServer {
     const val PORT = 5277
     private const val TAG = "AndroidAutoServer"
-    private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
+    const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
     private const val CHANNEL_ID = "aa_needs_tap"
     private const val NOTIFICATION_ID = 3
 
@@ -78,10 +80,22 @@ object AndroidAutoServer {
                 Log.w(TAG, "Failed to launch AA settings candidate $intent", e)
             }
         }
-        runCatching {
-            Toast.makeText(context, R.string.open_aa_failed, Toast.LENGTH_LONG).show()
+        val appContext = context.applicationContext
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                Toast.makeText(appContext, R.string.open_aa_failed, Toast.LENGTH_LONG).show()
+            }
         }
         return false
+    }
+
+    /** Opens Android Auto's system App Info page so the user can set Battery to Unrestricted. */
+    fun openAndroidAutoAppInfo(context: Context): Boolean {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$ANDROID_AUTO_PACKAGE"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     fun notifyNeedsTap(context: Context, notResponding: Boolean = false) {

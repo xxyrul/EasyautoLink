@@ -29,9 +29,9 @@ import androidx.compose.ui.unit.dp
 import dev.caraalink.BuildConfig
 import dev.caraalink.R
 
-private const val MAINTAINER_URL = "https://github.com/xxyrul"
-private const val SOURCE_URL = "https://github.com/xxyrul/EasyautoLink"
-private const val LICENSE_URL = "https://github.com/xxyrul/EasyautoLink/blob/main/LICENSE"
+private const val MAINTAINER_URL = "https://gitea.com/xvyrul"
+private const val SOURCE_URL = "https://gitea.com/xvyrul/EasyautoLink"
+private const val LICENSE_URL = "https://gitea.com/xvyrul/EasyautoLink/src/branch/main/LICENSE"
 private const val UPSTREAM_URL = "https://github.com/alimorgaan/AA-Bridge"
 private const val CREDIT_URL = "https://github.com/JObersi10/CarAALink"
 

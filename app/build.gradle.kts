@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.xxyrul.easyautolink"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.0.1"
+        versionCode = 13
+        versionName = "2.1.2"
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
     }
 

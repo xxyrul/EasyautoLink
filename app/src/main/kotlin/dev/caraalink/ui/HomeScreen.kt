@@ -487,6 +487,8 @@ private fun HomePrimaryActions(
     onOpenNearby: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var openingAa by remember { mutableStateOf(false) }
     when (state) {
         HomeState.READY ->
             ExpressivePrimaryButton(stringResource(R.string.home_connect_wireless), onOpenNearby)
@@ -498,7 +500,29 @@ private fun HomePrimaryActions(
         HomeState.CONNECTED ->
             ExpressivePrimaryButton(stringResource(R.string.home_disconnect), { stopLink(context) })
         HomeState.NEEDS_TAP, HomeState.NOT_RESPONDING -> {
-            ExpressiveAmberButton(stringResource(R.string.open_aa), { AndroidAutoServer.openSettings(context) })
+            ExpressiveAmberButton(
+                text = if (openingAa) stringResource(R.string.car_starting) else stringResource(R.string.open_aa),
+                onClick = {
+                    if (openingAa) return@ExpressiveAmberButton
+                    if (AppSettings.shizukuDirectStartEnabled(context)) {
+                        openingAa = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    dev.caraalink.aa.HeadUnitAutoStarter.ensureServerRunning(
+                                        context,
+                                        dev.caraalink.aa.HeadUnitAutoStarter.Trigger.MANUAL,
+                                    )
+                                }
+                            } finally {
+                                openingAa = false
+                            }
+                        }
+                    } else {
+                        AndroidAutoServer.openSettings(context)
+                    }
+                },
+            )
             if (connection.phase.isCarConnected() || connection.link != CarLink.NONE) {
                 Spacer(Modifier.height(4.dp))
                 ExpressiveQuietLink(stringResource(R.string.home_disconnect), { stopLink(context) })

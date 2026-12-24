@@ -33,6 +33,25 @@ class AutoStartPolicyTest {
         val streamingWireless = ConnectionSnapshot(link = CarLink.WIRELESS, phase = ConnectionPhase.STREAMING)
         assertFalse(AutoStartPolicy.shouldAutoStartWireless(true, carBt, carBt, true, streamingWireless))
         assertTrue(AutoStartPolicy.shouldScheduleDisconnectStop(true, carBt, carBt, streamingWireless))
+        assertFalse(
+            AutoStartPolicy.shouldScheduleDisconnectStop(
+                enabled = true,
+                btAddress = carBt,
+                targetBtAddress = carBt,
+                snapshot = streamingWireless,
+                keepActiveWhileStreaming = true,
+            ),
+        )
+        // Still stops if wireless is only searching/not streaming when BT drops.
+        assertTrue(
+            AutoStartPolicy.shouldScheduleDisconnectStop(
+                enabled = true,
+                btAddress = carBt,
+                targetBtAddress = carBt,
+                snapshot = searching,
+                keepActiveWhileStreaming = true,
+            ),
+        )
         assertFalse(AutoStartPolicy.shouldScheduleDisconnectStop(true, "11:22:33:44:55:66", carBt, streamingWireless))
     }
 

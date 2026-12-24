@@ -57,7 +57,14 @@ class CarBluetoothCompanionService : CompanionDeviceService() {
                 }
             }
             UsbLinkForegroundService.ACTION_BT_DISCONNECTED -> {
-                if (!AutoStartPolicy.shouldScheduleDisconnectStop(enabled, address, target, snapshot)) {
+                if (!AutoStartPolicy.shouldScheduleDisconnectStop(
+                        enabled,
+                        address,
+                        target,
+                        snapshot,
+                        keepActiveWhileStreaming = AppSettings.btKeepActiveWhileStreaming(this),
+                    )
+                ) {
                     return
                 }
             }

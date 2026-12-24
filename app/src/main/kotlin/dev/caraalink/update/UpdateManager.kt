@@ -29,15 +29,16 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Full app updater backed by GitHub Releases on `xxyrul/EasyautoLink`.
+ * Full app updater backed by Gitea Releases on `xvyrul/EasyautoLink`.
  * Supports automatic frequency checks, beta channel, resumable downloads,
  * strict SHA-256 + signing-certificate verification, and PackageInstaller session installs.
  */
 object UpdateManager {
 
-    const val OWNER = "xxyrul"
+    const val HOST = "https://gitea.com"
+    const val OWNER = "xvyrul"
     const val REPO = "EasyautoLink"
-    const val REPO_URL = "https://github.com/$OWNER/$REPO"
+    const val REPO_URL = "$HOST/$OWNER/$REPO"
     const val RELEASES_URL = "$REPO_URL/releases"
     const val ISSUES_URL = "$REPO_URL/issues/new"
 
@@ -122,9 +123,9 @@ object UpdateManager {
             try {
                 val includePrereleases = AppSettings.updateBetaChannel(appContext)
                 val endpoint = if (includePrereleases) {
-                    "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=10"
+                    "$HOST/api/v1/repos/$OWNER/$REPO/releases?limit=10"
                 } else {
-                    "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
+                    "$HOST/api/v1/repos/$OWNER/$REPO/releases/latest"
                 }
                 val result = runCatching {
                     val body = httpGet(endpoint) ?: return@runCatching null
@@ -156,7 +157,7 @@ object UpdateManager {
                         logger(appContext).log("already up to date (${BuildConfig.VERSION_NAME})")
                     }
                 } else {
-                    val err = result.exceptionOrNull()?.message ?: "Could not reach GitHub"
+                    val err = result.exceptionOrNull()?.message ?: "Could not reach Gitea"
                     logger(appContext).log("update check failed: $err")
                     if (manual) {
                         _state.value = UpdateUiState.Error("Update check failed: $err")
@@ -284,7 +285,7 @@ object UpdateManager {
                 if (checksumStatus != ChecksumStatus.MATCHED) {
                     dest.delete()
                     val msg = if (checksumStatus == ChecksumStatus.MISSING) {
-                        "Missing SHA-256 checksum on GitHub release. Refusing to install."
+                        "Missing SHA-256 checksum on release. Refusing to install."
                     } else {
                         "SHA-256 checksum mismatch. Download deleted for safety."
                     }
@@ -416,7 +417,7 @@ object UpdateManager {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 8_000
             readTimeout = 10_000
-            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "EasyautoLink/${BuildConfig.VERSION_NAME}")
         }
         return try {

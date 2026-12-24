@@ -135,7 +135,7 @@
     <string name="settings_live_legacy">Requires Android 16 or newer</string>
     <string name="settings_car_stats">Show stats on car screen</string>
     <string name="settings_updates">Updates</string>
-    <string name="settings_updates_sub">Check GitHub for new releases</string>
+    <string name="settings_updates_sub">Check Gitea for new releases</string>
     <string name="settings_about">About EasyautoLink</string>
     <string name="settings_advanced">Advanced settings</string>
 
@@ -153,8 +153,8 @@
     <!-- About screen (GPL-3.0 fork attribution) -->
     <string name="made_by">EasyautoLink</string>
     <string name="about_fork_notice">EasyautoLink is a modified GPL-3.0 fork of AA Bridge by Ali Morgan, originally based on CarAALink by JObersi10.</string>
-    <string name="about_maintainer">Maintained by xxyrul</string>
-    <string name="about_source">Source code on GitHub</string>
+    <string name="about_maintainer">Maintained by xvyrul</string>
+    <string name="about_source">Source code on Gitea</string>
     <string name="about_license">GPL-3.0 license</string>
     <string name="about_upstream">Based on AA Bridge by Ali Morgan</string>
     <string name="about_credit">Originally based on CarAALink by JObersi10</string>
@@ -211,7 +211,7 @@
     <string name="update_verified">Verified · SHA-256 and signature match</string>
     <string name="update_installing">Installing update…</string>
     <string name="update_whats_new">What\'s new</string>
-    <string name="update_view_github">View on GitHub</string>
+    <string name="update_view_github">View on Gitea</string>
     <string name="update_all_releases">All releases</string>
     <string name="update_report_problem">Report a problem</string>
     <string name="update_settings_section">Update settings</string>
@@ -228,4 +228,61 @@
     <string name="update_download_anyway">Download anyway</string>
     <string name="update_unknown_apps_hint">Allow EasyautoLink to install updates, then tap Install again.</string>
     <string name="update_got_it">Got it</string>
+
+    <!-- Smooth connection: Setup explanations, Boot recovery, QS Tile, Profile reset, Root/Shizuku -->
+    <string name="setup_perm_notif_title">Notifications</string>
+    <string name="setup_perm_notif_desc">Live connection status, phone-restart reminders, and app update alerts.</string>
+    <string name="setup_perm_wifi_loc_title">Nearby Wi-Fi &amp; Location</string>
+    <string name="setup_perm_wifi_loc_desc">Required by Android to find your car over Wi-Fi Direct and share GPS with Android Auto.</string>
+    <string name="setup_perm_mic_title">Microphone</string>
+    <string name="setup_perm_mic_desc">Sends voice commands and Google Assistant audio from your car.</string>
+    <string name="setup_perm_bt_title">Bluetooth</string>
+    <string name="setup_perm_bt_desc">Detects your car\'s Bluetooth to auto-start wireless Android Auto.</string>
+    <string name="setup_perm_shizuku_title">Shizuku</string>
+    <string name="setup_perm_shizuku_desc">1-tap Unrestricted battery setup, plus silent AA server start when running Shizuku in Root mode.</string>
+    <string name="setup_perm_root_title">Root (Superuser)</string>
+    <string name="setup_perm_root_desc">Starts Android Auto\'s Head Unit Server silently in the background (even while locked).</string>
+    <string name="setup_perm_optional_tag">Optional</string>
+    <string name="setup_perm_allow_one">Allow</string>
+    <string name="setup_perm_allowed">Allowed</string>
+    <string name="setup_perm_allow_required">Allow required permissions</string>
+    <string name="setup_perm_open_settings">Open app settings</string>
+
+    <string name="boot_reminder_channel">Phone restart reminders</string>
+    <string name="boot_reminder_title">Phone restarted · Android Auto server is off</string>
+    <string name="boot_reminder_text">Tap to open Android Auto and start the head unit server before you drive.</string>
+
+    <string name="tile_connected">Connected</string>
+    <string name="tile_connected_usb">Connected · USB</string>
+    <string name="tile_connected_wireless">Connected · Wireless</string>
+    <string name="tile_connecting">Connecting…</string>
+    <string name="tile_server_off">AA server off</string>
+    <string name="tile_ready">Ready</string>
+
+    <string name="settings_section_smooth">Smooth connection</string>
+    <string name="settings_shizuku_title">Root / Shizuku direct start</string>
+    <string name="settings_shizuku_ready_root">Ready (Root) · silent background server start</string>
+    <string name="settings_shizuku_ready_shell">Ready (Shizuku) · 1-tap Unrestricted battery available</string>
+    <string name="settings_shizuku_perm">Shizuku running · tap to grant permission</string>
+    <string name="settings_shizuku_root_ungranted">Root detected · tap to request Superuser access</string>
+    <string name="settings_shizuku_not_running">Shizuku installed · open Shizuku to start it</string>
+    <string name="settings_shizuku_not_installed">Optional · for rooted phones or Shizuku users</string>
+    <string name="settings_shizuku_dialog_body">On rooted phones (direct Root via Magisk/KernelSU/APatch, or Shizuku in Root mode), EasyautoLink can start Android Auto\'s Head Unit Server silently in the background — even while locked — and whitelist both apps from battery optimization in one tap.</string>
+    <string name="settings_shizuku_grant">Grant Shizuku</string>
+    <string name="settings_shizuku_request_root">Request Root (su) access</string>
+    <string name="settings_shizuku_open">Open Shizuku</string>
+    <string name="settings_shizuku_one_tap">Set Unrestricted battery (1-tap)</string>
+    <string name="settings_shizuku_test">Try start AA server now</string>
+    <string name="settings_shizuku_enable_toggle">Try Root / Shizuku first</string>
+
+    <string name="settings_boot_check_title">Check AA server after reboot</string>
+    <string name="settings_boot_check_sub">Auto-starts (Root) or reminds you after phone restarts</string>
+    <string name="settings_bt_keep_alive_title">Keep wireless on brief BT drop</string>
+    <string name="settings_bt_keep_alive_sub">Don\'t stop an active drive if Bluetooth blips briefly</string>
+    <string name="settings_aa_battery_title">Android Auto battery</string>
+    <string name="settings_aa_battery_sub">Set Android Auto to Unrestricted to prevent screen-off drops</string>
+    <string name="settings_reset_profile_title">Reset AA car profile</string>
+    <string name="settings_reset_profile_sub">Fixes stuck \"waiting for stream\" without wiping Android Auto</string>
+    <string name="settings_reset_profile_confirm">This gives EasyautoLink a fresh vehicle ID so Android Auto recreates its car profile on the next connection. None of your apps or saved cars are erased.</string>
+    <string name="settings_reset_profile_action">Reset profile</string>
 </resources>

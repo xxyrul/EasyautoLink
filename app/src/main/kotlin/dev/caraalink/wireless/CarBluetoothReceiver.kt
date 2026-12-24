@@ -49,7 +49,14 @@ class CarBluetoothReceiver : BroadcastReceiver() {
                 }
             }
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                if (!AutoStartPolicy.shouldScheduleDisconnectStop(enabled, address, target, snapshot)) return
+                if (!AutoStartPolicy.shouldScheduleDisconnectStop(
+                        enabled,
+                        address,
+                        target,
+                        snapshot,
+                        keepActiveWhileStreaming = AppSettings.btKeepActiveWhileStreaming(context),
+                    )
+                ) return
                 Log.i(TAG, "BT ACL disconnected ($address) -- scheduling grace stop")
                 val svc = Intent(context, UsbLinkForegroundService::class.java)
                     .setAction(UsbLinkForegroundService.ACTION_BT_DISCONNECTED)

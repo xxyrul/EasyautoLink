@@ -315,4 +315,35 @@ object AppSettings {
         .putString("bt_car_name", name)
         .putString("bt_car_address", address)
         .apply()
+
+    /** Keep an actively streaming wireless session alive if car Bluetooth blips briefly. */
+    fun btKeepActiveWhileStreaming(context: Context): Boolean =
+        prefs(context).getBoolean("bt_keep_active_while_streaming", true)
+
+    fun setBtKeepActiveWhileStreaming(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("bt_keep_active_while_streaming", enabled).apply()
+
+    /** Monotonic counter rotated by "Reset AA Car Profile" so Android Auto treats the car as fresh. */
+    fun aaProfileGeneration(context: Context): Int =
+        prefs(context).getInt("aa_profile_generation", 0)
+
+    fun bumpAaProfileGeneration(context: Context): Int {
+        val next = aaProfileGeneration(context) + 1
+        prefs(context).edit().putInt("aa_profile_generation", next).apply()
+        return next
+    }
+
+    /** Check if Android Auto Head Unit Server is down after phone reboot and remind or auto-start. */
+    fun bootServerCheckEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("boot_server_check_enabled", true)
+
+    fun setBootServerCheckEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("boot_server_check_enabled", enabled).apply()
+
+    /** Whether to try Shizuku / root direct server start before posting a manual notification. */
+    fun shizukuDirectStartEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("shizuku_direct_start_enabled", true)
+
+    fun setShizukuDirectStartEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("shizuku_direct_start_enabled", enabled).apply()
 }

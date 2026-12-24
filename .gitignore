@@ -17,6 +17,7 @@ captures/
 *.keystore
 *.jks
 keystore.properties
+gitea.token
 # Exception: a shared, non-secret DEBUG-only key committed on purpose so
 # local builds and CI produce the same signature (see app/build.gradle.kts).
 # Never do this for a release keystore.

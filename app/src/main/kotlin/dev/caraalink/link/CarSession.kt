@@ -179,7 +179,7 @@ class CarSession(
                 main.post {
                     if (released) return@post
                     display.showStatus(CarScreen.WAITING)
-                    AndroidAutoServer.notifyNeedsTap(context)
+                    dev.caraalink.aa.HeadUnitAutoStarter.onServerNeededFromCar(context)
                     startServerPoll(SERVER_POLL_MS)
                 }
                 return@Thread
@@ -193,7 +193,10 @@ class CarSession(
             }
             logger.log("openAndroidAuto: starting AA session probe")
             val probe = dev.caraalink.aa.AaSessionProbe(context)
-            probe.onEstablished = { AndroidAutoServer.cancelNeedsTap(context) }
+            probe.onEstablished = {
+                AndroidAutoServer.cancelNeedsTap(context)
+                dev.caraalink.aa.HeadUnitAutoStarter.cancelBootReminder(context)
+            }
             probe.onGaveUp = { main.post { onAaNotResponding() } }
             probe.onAnswered = {
                 ConnectionStateHolder.update { it.copy(aaNotResponding = false) }

@@ -1,6 +1,7 @@
 package dev.caraalink.wireless
 
 import dev.caraalink.connection.CarLink
+import dev.caraalink.connection.ConnectionPhase
 import dev.caraalink.connection.ConnectionSnapshot
 import dev.caraalink.connection.WirelessPhase
 import dev.caraalink.ui.isCarConnected
@@ -35,15 +36,22 @@ object AutoStartPolicy {
         )
     }
 
-    /** Schedules the 30s grace stop only for the saved car's active wireless session (never interrupts USB). */
+    /**
+     * Schedules the 30s grace stop only for the saved car's active wireless session (never interrupts USB).
+     * When [keepActiveWhileStreaming] is true, an actively streaming Wi-Fi Direct session survives brief
+     * Bluetooth blips (e.g. toll gantries or pocket interference) and stops naturally when Wi-Fi drops.
+     */
     fun shouldScheduleDisconnectStop(
         enabled: Boolean,
         btAddress: String?,
         targetBtAddress: String?,
         snapshot: ConnectionSnapshot,
+        keepActiveWhileStreaming: Boolean = false,
     ): Boolean {
         if (!enabled) return false
         if (!addressesMatch(btAddress, targetBtAddress)) return false
-        return snapshot.link == CarLink.WIRELESS
+        if (snapshot.link != CarLink.WIRELESS) return false
+        if (keepActiveWhileStreaming && snapshot.phase == ConnectionPhase.STREAMING) return false
+        return true
     }
 }
