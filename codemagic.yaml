@@ -1,0 +1,161 @@
+workflows:
+  android-ci:
+    name: Android CI (Debug)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      java: 17
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+    triggering:
+      events:
+        - push
+        - pull_request
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Set up Android SDK 36
+        script: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Build debug APK, run unit tests, and lint
+        script: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk EasyautoLink-debug.apk
+    artifacts:
+      - EasyautoLink-debug.apk
+      - app/build/reports/lint-results-debug.html
+
+  android-release:
+    name: Release EasyautoLink
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      java: 17
+      groups:
+        - easyautolink_release
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Set up Android SDK 36
+        script: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
+
+      - name: Configure release signing
+        script: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "Missing signing variables in Codemagic group 'easyautolink_release' (need KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import base64, os, re
+          raw = re.sub(r"\s+", "", os.environ["KEYSTORE_BASE64"])
+          with open("app/easyautolink-release.jks", "wb") as f:
+              f.write(base64.b64decode(raw))
+          PY
+          cat > keystore.properties <<EOF
+          storeFile=easyautolink-release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+
+      - name: Run unit tests and build signed release APK
+        script: |
+          set -euo pipefail
+          trap 'rm -f app/easyautolink-release.jks keystore.properties' EXIT
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk EasyautoLink.apk
+          shasum -a 256 EasyautoLink.apk > EasyautoLink.apk.sha256
+          cat EasyautoLink.apk.sha256
+
+      - name: Publish GitHub Release
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_TAG:-}" ] || [[ "${CM_TAG}" != v* ]]; then
+            echo "Not a v* tag build (CM_TAG='${CM_TAG:-}'), skipping GitHub Release publish."
+            exit 0
+          fi
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "Missing GITHUB_TOKEN in Codemagic group 'easyautolink_release' (GitHub PAT with Contents: Read and write)." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.parse, urllib.request
+
+          repo = "xxyrul/EasyautoLink"
+          tag = os.environ["CM_TAG"]
+          token = os.environ["GITHUB_TOKEN"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "EasyautoLink-Codemagic",
+          }
+
+          def req(url, method="GET", data=None, content_type=None):
+              h = dict(headers)
+              if content_type:
+                  h["Content-Type"] = content_type
+              r = urllib.request.Request(url, data=data, headers=h, method=method)
+              with urllib.request.urlopen(r) as resp:
+                  body = resp.read()
+                  return json.loads(body.decode("utf-8")) if body else None
+
+          api_base = f"https://api.github.com/repos/{repo}/releases"
+          try:
+              release = req(f"{api_base}/tags/{urllib.parse.quote(tag)}")
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+              payload = json.dumps({
+                  "tag_name": tag,
+                  "name": f"EasyautoLink {tag}",
+                  "draft": False,
+                  "prerelease": "-" in tag,
+                  "generate_release_notes": True,
+              }).encode("utf-8")
+              release = req(api_base, method="POST", data=payload, content_type="application/json")
+
+          files = [
+              ("EasyautoLink.apk", "application/vnd.android.package-archive"),
+              ("EasyautoLink.apk.sha256", "text/plain"),
+          ]
+          existing = {a["name"]: a["id"] for a in release.get("assets", [])}
+          upload_base = release["upload_url"].split("{", 1)[0]
+
+          for filename, mime in files:
+              if filename in existing:
+                  req(f"{api_base}/assets/{existing[filename]}", method="DELETE")
+              with open(filename, "rb") as f:
+                  data = f.read()
+              url = f"{upload_base}?name={urllib.parse.quote(filename)}"
+              req(url, method="POST", data=data, content_type=mime)
+              print(f"Uploaded {filename} ({len(data)} bytes) to release {tag}")
+          PY
+    artifacts:
+      - EasyautoLink.apk
+      - EasyautoLink.apk.sha256
