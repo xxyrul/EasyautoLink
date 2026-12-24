@@ -109,11 +109,21 @@ object HeadUnitAutoStarter {
         try {
             lastAutoAttemptMs = now
             val log = DiagnosticLogger(appContext, "aa")
+            val shizukuStatus = ShizukuClient.refreshStatus(appContext)
+            val shizukuReady = ShizukuClient.isReady()
+            val shizukuIsRoot = ShizukuClient.isRunningAsRoot()
+            val rootEnabled = AppSettings.rootDirectStartEnabled(appContext)
+            val autoTapEnabled = AppSettings.shizukuAutoTapEnabled(appContext)
             val plan = HeadUnitStartPolicy.buildPlan(
                 mode = mode,
-                rootEnabled = AppSettings.rootDirectStartEnabled(appContext),
-                shizukuIsRoot = ShizukuClient.isRunningAsRoot(),
-                shizukuAutoTapEnabled = AppSettings.shizukuAutoTapEnabled(appContext),
+                rootEnabled = rootEnabled,
+                shizukuIsRoot = shizukuIsRoot,
+                shizukuAutoTapEnabled = autoTapEnabled,
+            )
+            log.log(
+                "HeadUnitAutoStarter($trigger): mode=$mode shizuku=$shizukuStatus " +
+                    "(uid=${ShizukuClient.currentServerUid()}, ready=$shizukuReady, diag=${ShizukuClient.lastDiagnostic}) " +
+                    "rootEnabled=$rootEnabled autoTapEnabled=$autoTapEnabled plan=$plan",
             )
 
             // 1. Optional Root / Root-Shizuku silent start (works even when screen is locked).
@@ -128,7 +138,7 @@ object HeadUnitAutoStarter {
             }
 
             // 2. Optional non-root Shizuku UI auto-tap (`uiautomator` + `input tap`).
-            if (plan.tryShizukuAutoTap && ShizukuClient.isReady()) {
+            if (plan.tryShizukuAutoTap && shizukuReady) {
                 when (val res = ShizukuUiAutoStarter.tryAutoTapStart(context)) {
                     UiAutoTapResult.STARTED -> {
                         log.log("HeadUnitAutoStarter($trigger): started via Shizuku auto-tap")

@@ -67,6 +67,7 @@ import dev.caraalink.shizuku.RootStatus
 import dev.caraalink.shizuku.ShizukuClient
 import dev.caraalink.shizuku.ShizukuHeadUnitStarter
 import dev.caraalink.shizuku.ShizukuStatus
+import dev.caraalink.shizuku.ShizukuUiAutoStarter
 import dev.caraalink.shizuku.UiAutoTapResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -519,6 +520,19 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(8.dp))
+                    val liveDiag = buildString {
+                        append("Status: ")
+                        append(shizukuStatus.name)
+                        val uid = ShizukuClient.currentServerUid()
+                        if (uid >= 0) append(" (uid=$uid)")
+                        ShizukuClient.lastDiagnostic?.let { append(" · $it") }
+                    }
+                    Text(
+                        liveDiag,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Spacer(Modifier.height(12.dp))
                     DialogSwitchRow(
                         title = stringResource(R.string.settings_shizuku_auto_tap_toggle),
@@ -550,7 +564,8 @@ fun SettingsScreen(
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = {
                         val next = ShizukuClient.refreshStatus(context)
-                        Toast.makeText(context, "Shizuku status: $next", Toast.LENGTH_SHORT).show()
+                        val extra = ShizukuClient.lastDiagnostic?.let { " ($it)" }.orEmpty()
+                        Toast.makeText(context, "Shizuku: $next$extra", Toast.LENGTH_LONG).show()
                     }) {
                         Text(stringResource(R.string.settings_shizuku_refresh))
                     }
@@ -578,13 +593,16 @@ fun SettingsScreen(
                                 val result = withContext(Dispatchers.IO) {
                                     HeadUnitAutoStarter.runShizukuAutoTapNow(context)
                                 }
+                                val detail = ShizukuUiAutoStarter.lastFailureDetail
                                 val msg = when (result) {
                                     UiAutoTapResult.STARTED -> startedViaShizukuTapMsg
                                     UiAutoTapResult.ALREADY_RUNNING -> "Android Auto server is already running"
                                     UiAutoTapResult.DEV_MODE_REQUIRED -> devModeRequiredMsg
                                     UiAutoTapResult.NEEDS_UNLOCK -> "Unlock your phone to run Shizuku auto-tap"
-                                    UiAutoTapResult.SHIZUKU_NOT_READY -> "Shizuku is not ready"
-                                    UiAutoTapResult.FAILED -> "Could not locate Start head unit server automatically"
+                                    UiAutoTapResult.SHIZUKU_NOT_READY ->
+                                        "Shizuku is not ready" + (detail?.let { ": $it" } ?: "")
+                                    UiAutoTapResult.FAILED ->
+                                        detail ?: "Could not locate Start head unit server automatically"
                                 }
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }

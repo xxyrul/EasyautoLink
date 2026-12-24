@@ -325,4 +325,6 @@
     <string name="settings_reset_profile_sub">Fixes stuck \"waiting for stream\" without wiping Android Auto</string>
     <string name="settings_reset_profile_confirm">This gives EasyautoLink a fresh vehicle ID so Android Auto recreates its car profile on the next connection. None of your apps or saved cars are erased.</string>
     <string name="settings_reset_profile_action">Reset profile</string>
+    <string name="auto_start_aa">Auto-start Android Auto</string>
+    <string name="home_shizuku_perm_hint">Shizuku needs permission — tap Settings → Shizuku → Grant permission</string>
 </resources>

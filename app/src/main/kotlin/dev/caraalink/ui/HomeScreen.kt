@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,10 @@ import dev.caraalink.diagnostics.DiagnosticLogger
 import dev.caraalink.diagnostics.PerfStats
 import dev.caraalink.service.UsbLinkForegroundService
 import dev.caraalink.settings.AppSettings
+import dev.caraalink.shizuku.RootStatus
+import dev.caraalink.shizuku.ShizukuClient
+import dev.caraalink.shizuku.ShizukuStatus
+import dev.caraalink.shizuku.ShizukuUiAutoStarter
 import dev.caraalink.ui.theme.ExpressiveMotion
 import dev.caraalink.ui.theme.LocalStatusColors
 import kotlinx.coroutines.Dispatchers
@@ -500,11 +505,31 @@ private fun HomePrimaryActions(
         HomeState.CONNECTED ->
             ExpressivePrimaryButton(stringResource(R.string.home_disconnect), { stopLink(context) })
         HomeState.NEEDS_TAP, HomeState.NOT_RESPONDING -> {
+            val shizukuStatus by ShizukuClient.status.collectAsState()
+            val rootStatus by ShizukuClient.rootStatus.collectAsState()
+            val startMode = AppSettings.headUnitStartMode(context)
+            val shizukuReady = shizukuStatus == ShizukuStatus.READY_SHELL ||
+                shizukuStatus == ShizukuStatus.READY_ROOT
+            val autoStartReady = startMode != AppSettings.HeadUnitStartMode.MANUAL && (
+                (shizukuReady && (AppSettings.shizukuAutoTapEnabled(context) || shizukuStatus == ShizukuStatus.READY_ROOT)) ||
+                    (AppSettings.rootDirectStartEnabled(context) && rootStatus == RootStatus.GRANTED)
+                )
+            val startingLabel = stringResource(R.string.car_starting)
+            val autoStartLabel = stringResource(R.string.auto_start_aa)
+            val openAaLabel = stringResource(R.string.open_aa)
+            val startedRootMsg = stringResource(R.string.aa_started_via_root)
+            val startedTapMsg = stringResource(R.string.aa_started_via_shizuku_tap)
+            val permNeededMsg = stringResource(R.string.home_shizuku_perm_hint)
+
             ExpressiveAmberButton(
-                text = if (openingAa) stringResource(R.string.car_starting) else stringResource(R.string.open_aa),
+                text = when {
+                    openingAa -> startingLabel
+                    autoStartReady -> autoStartLabel
+                    else -> openAaLabel
+                },
                 onClick = {
                     if (openingAa) return@ExpressiveAmberButton
-                    if (AppSettings.headUnitStartMode(context) != AppSettings.HeadUnitStartMode.MANUAL) {
+                    if (startMode != AppSettings.HeadUnitStartMode.MANUAL) {
                         openingAa = true
                         scope.launch {
                             try {
@@ -516,9 +541,19 @@ private fun HomePrimaryActions(
                                 }
                                 when (outcome) {
                                     dev.caraalink.aa.HeadUnitAutoStarter.Outcome.STARTED_VIA_SHIZUKU ->
-                                        Toast.makeText(context, R.string.aa_started_via_root, Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, startedRootMsg, Toast.LENGTH_SHORT).show()
                                     dev.caraalink.aa.HeadUnitAutoStarter.Outcome.STARTED_VIA_AUTO_TAP ->
-                                        Toast.makeText(context, R.string.aa_started_via_shizuku_tap, Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, startedTapMsg, Toast.LENGTH_SHORT).show()
+                                    dev.caraalink.aa.HeadUnitAutoStarter.Outcome.NOTIFIED_MANUAL -> {
+                                        val detail = ShizukuUiAutoStarter.lastFailureDetail
+                                            ?: ShizukuClient.lastDiagnostic
+                                        when {
+                                            ShizukuClient.status.value == ShizukuStatus.PERMISSION_REQUIRED ->
+                                                Toast.makeText(context, permNeededMsg, Toast.LENGTH_LONG).show()
+                                            !detail.isNullOrBlank() && autoStartReady ->
+                                                Toast.makeText(context, "Auto-start fell back: $detail", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
                                     else -> Unit
                                 }
                             } finally {

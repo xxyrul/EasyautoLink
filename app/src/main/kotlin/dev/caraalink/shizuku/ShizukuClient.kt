@@ -83,8 +83,14 @@ object ShizukuClient {
     private const val PROC_TXN_WAIT_FOR_TIMEOUT = IBinder.FIRST_CALL_TRANSACTION + 7 // 8
 
     @Volatile private var remoteBinder: IBinder? = null
+    @Volatile private var attachedBinder: IBinder? = null
     @Volatile private var serverUid: Int = -1
     @Volatile private var permissionGranted: Boolean = false
+    @Volatile private var lastPackageName: String? = null
+    @Volatile var lastDiagnostic: String? = null
+        private set
+
+    private val binderLock = Any()
 
     private val _status = MutableStateFlow(ShizukuStatus.NOT_RUNNING)
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
@@ -96,31 +102,48 @@ object ShizukuClient {
 
     private val deathRecipient = IBinder.DeathRecipient {
         Log.i(TAG, "Shizuku binder died")
-        remoteBinder = null
-        serverUid = -1
-        permissionGranted = false
-        _status.value = ShizukuStatus.NOT_RUNNING
+        synchronized(binderLock) {
+            remoteBinder = null
+            attachedBinder = null
+            serverUid = -1
+            permissionGranted = false
+            lastDiagnostic = "Shizuku binder died"
+            _status.value = ShizukuStatus.NOT_RUNNING
+        }
     }
 
-    private val applicationBinder = object : Binder() {
+    private val applicationBinder = object : Binder(APP_DESCRIPTOR) {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             return when (code) {
                 APP_TXN_BIND_APPLICATION -> {
                     data.enforceInterface(APP_DESCRIPTOR)
                     val bundle = if (data.readInt() != 0) Bundle.CREATOR.createFromParcel(data) else null
                     if (bundle != null) {
-                        serverUid = bundle.getInt(REPLY_SERVER_UID, serverUid)
-                        permissionGranted = bundle.getBoolean(REPLY_PERMISSION_GRANTED, permissionGranted)
+                        val uid = bundle.getInt(REPLY_SERVER_UID, serverUid)
+                        val granted = bundle.getBoolean(REPLY_PERMISSION_GRANTED, permissionGranted)
+                        serverUid = uid
+                        permissionGranted = granted
+                        lastDiagnostic = "bindApplication(uid=$uid, granted=$granted)"
+                        Log.i(TAG, "Shizuku bindApplication callback: uid=$uid granted=$granted")
                         publishConnectedStatus()
                     }
                     true
                 }
                 APP_TXN_DISPATCH_PERM_RESULT -> {
                     data.enforceInterface(APP_DESCRIPTOR)
-                    data.readInt() // requestCode
+                    val reqCode = data.readInt()
                     val bundle = if (data.readInt() != 0) Bundle.CREATOR.createFromParcel(data) else null
                     if (bundle != null) {
-                        permissionGranted = bundle.getBoolean(PERMISSION_REPLY_ALLOWED, false)
+                        val allowed = bundle.getBoolean(PERMISSION_REPLY_ALLOWED, false)
+                        permissionGranted = allowed
+                        lastDiagnostic = "permissionResult(code=$reqCode, allowed=$allowed)"
+                        Log.i(TAG, "Shizuku permission result: reqCode=$reqCode allowed=$allowed")
+                        if (allowed && serverUid < 0) {
+                            currentBinder()?.let { b ->
+                                runCatching { serverUid = queryUid(b) }
+                                    .onFailure { Log.w(TAG, "queryUid after perm grant failed", it) }
+                            }
+                        }
                         publishConnectedStatus()
                     }
                     true
@@ -142,43 +165,126 @@ object ShizukuClient {
         true
     }.getOrDefault(false)
 
+    fun currentServerUid(): Int = serverUid
+
     fun refreshStatus(context: Context): ShizukuStatus {
+        lastPackageName = context.packageName
         val binder = currentBinder()
         if (binder == null) {
             val next = if (isManagerInstalled(context)) ShizukuStatus.NOT_RUNNING else ShizukuStatus.NOT_INSTALLED
             _status.value = next
             return next
         }
-        runCatching {
-            serverUid = queryUid(binder)
-            permissionGranted = querySelfPermission(binder)
+        synchronized(binderLock) {
+            queryLiveStateLocked(binder, context.packageName)
+            publishConnectedStatus()
         }
-        publishConnectedStatus()
         return _status.value
     }
 
     fun isReady(): Boolean {
-        val s = _status.value
-        return currentBinder() != null && (s == ShizukuStatus.READY_SHELL || s == ShizukuStatus.READY_ROOT)
+        val binder = currentBinder() ?: return false
+        val current = _status.value
+        if (current == ShizukuStatus.READY_SHELL || current == ShizukuStatus.READY_ROOT) return true
+        // User may have toggled "Allow" directly inside the Shizuku Manager app without a
+        // callback to our process — re-check live permission when a binder is already alive.
+        synchronized(binderLock) {
+            queryLiveStateLocked(binder, lastPackageName)
+            publishConnectedStatus()
+        }
+        val refreshed = _status.value
+        return refreshed == ShizukuStatus.READY_SHELL || refreshed == ShizukuStatus.READY_ROOT
     }
 
     fun isRunningAsRoot(): Boolean = isReady() && serverUid == 0
 
     internal fun onBinderReceived(binder: IBinder, packageName: String) {
-        if (remoteBinder === binder && binder.pingBinder()) return
-        remoteBinder?.let { runCatching { it.unlinkToDeath(deathRecipient, 0) } }
-        remoteBinder = binder
-        runCatching { binder.linkToDeath(deathRecipient, 0) }
-        val attached = runCatching { attachV13(binder, packageName) }.getOrDefault(false) ||
-            runCatching { attachV11(binder, packageName) }.getOrDefault(false)
-        if (!attached) {
+        synchronized(binderLock) {
+            lastPackageName = packageName
+            if (remoteBinder === binder && attachedBinder === binder && binder.pingBinder()) {
+                Log.d(TAG, "Ignoring duplicate sendBinder for already-attached binder")
+                queryLiveStateLocked(binder, packageName)
+                publishConnectedStatus()
+                return
+            }
+            remoteBinder?.let { runCatching { it.unlinkToDeath(deathRecipient, 0) } }
+            remoteBinder = binder
+            attachedBinder = null
+            runCatching { binder.linkToDeath(deathRecipient, 0) }
+                .onFailure { Log.w(TAG, "linkToDeath failed", it) }
+
+            attachLocked(binder, packageName)
+            queryLiveStateLocked(binder, packageName)
+            publishConnectedStatus()
+            Log.i(
+                TAG,
+                "onBinderReceived complete: status=${_status.value} uid=$serverUid granted=$permissionGranted diag=$lastDiagnostic",
+            )
+        }
+    }
+
+    private fun attachLocked(binder: IBinder, packageName: String): Boolean {
+        val v13 = runCatching { attachV13(binder, packageName) }
+        if (v13.getOrDefault(false)) {
+            attachedBinder = binder
+            lastDiagnostic = "attachV13 ok"
+            Log.i(TAG, "attachV13 succeeded for $packageName")
+            return true
+        }
+        v13.exceptionOrNull()?.let { Log.w(TAG, "attachV13 failed: ${it.javaClass.simpleName}: ${it.message}") }
+
+        val v11 = runCatching { attachV11(binder, packageName) }
+        if (v11.getOrDefault(false)) {
+            attachedBinder = binder
+            lastDiagnostic = "attachV11 ok"
+            Log.i(TAG, "attachV11 succeeded for $packageName")
+            return true
+        }
+        v11.exceptionOrNull()?.let {
+            lastDiagnostic = "attach failed: ${it.javaClass.simpleName}: ${it.message}"
+            Log.w(TAG, "attachV11 failed: ${it.javaClass.simpleName}: ${it.message}")
+        } ?: run {
+            lastDiagnostic = "attach returned false"
             Log.w(TAG, "attachApplication returned false")
         }
-        runCatching {
-            if (serverUid < 0) serverUid = queryUid(binder)
-            permissionGranted = querySelfPermission(binder)
+        return false
+    }
+
+    /**
+     * Queries `checkSelfPermission()` FIRST (never `getUid()` first, because `getUid()` throws
+     * SecurityException when ungranted and would abort before checking permission). If the server
+     * reports we aren't attached yet, automatically re-attaches and retries once.
+     */
+    private fun queryLiveStateLocked(binder: IBinder, packageName: String?) {
+        var permResult = runCatching { querySelfPermission(binder) }
+        if (permResult.isFailure && !packageName.isNullOrBlank()) {
+            val err = permResult.exceptionOrNull()
+            Log.w(TAG, "checkSelfPermission failed (${err?.javaClass?.simpleName}: ${err?.message}); re-attaching")
+            if (attachLocked(binder, packageName)) {
+                permResult = runCatching { querySelfPermission(binder) }
+            }
         }
-        publishConnectedStatus()
+        permResult
+            .onSuccess { granted ->
+                permissionGranted = granted
+                if (granted) {
+                    runCatching { queryUid(binder) }
+                        .onSuccess { uid ->
+                            serverUid = uid
+                            lastDiagnostic = "ready uid=$uid"
+                        }
+                        .onFailure { e ->
+                            lastDiagnostic = "getUid failed: ${e.javaClass.simpleName}: ${e.message}"
+                            Log.w(TAG, "queryUid failed after granted=true", e)
+                        }
+                } else {
+                    lastDiagnostic = "permission not granted in Shizuku"
+                }
+            }
+            .onFailure { e ->
+                lastDiagnostic = "checkSelfPermission failed: ${e.javaClass.simpleName}: ${e.message}"
+                Log.w(TAG, "querySelfPermission failed", e)
+            }
     }
 
     fun requestPermission(requestCode: Int = PERMISSION_REQUEST_CODE): Boolean {
@@ -214,10 +320,16 @@ object ShizukuClient {
     /** Executes a shell command via Shizuku's `newProcess` Binder IPC. */
     fun exec(vararg cmd: String, timeoutMs: Long = 5_000L): ShellResult? {
         val binder = currentBinder() ?: return null
-        if (!permissionGranted && !runCatching { querySelfPermission(binder) }.getOrDefault(false)) {
+        if (!isReady()) {
+            Log.w(TAG, "exec skipped: Shizuku not ready (status=${_status.value} diag=$lastDiagnostic)")
             return null
         }
-        val procBinder = newRemoteProcess(binder, cmd) ?: return null
+        val procBinder = runCatching { newRemoteProcess(binder, cmd) }
+            .onFailure {
+                lastDiagnostic = "newProcess failed: ${it.javaClass.simpleName}: ${it.message}"
+                Log.w(TAG, "newRemoteProcess failed for ${cmd.joinToString(" ")}", it)
+            }
+            .getOrNull() ?: return null
         return try {
             val stdoutPfd = readPfd(procBinder, PROC_TXN_GET_INPUT_STREAM)
             val stderrPfd = readPfd(procBinder, PROC_TXN_GET_ERROR_STREAM)
@@ -232,6 +344,7 @@ object ShizukuClient {
             errThread.join(1_000L)
             ShellResult(exitCode, outText.trim(), errText.trim())
         } catch (t: Throwable) {
+            lastDiagnostic = "exec failed: ${t.javaClass.simpleName}: ${t.message}"
             Log.w(TAG, "Shizuku exec failed for ${cmd.joinToString(" ")}", t)
             runCatching { destroyProcess(procBinder) }
             null

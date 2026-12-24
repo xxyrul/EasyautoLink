@@ -74,6 +74,9 @@ object ShizukuHeadUnitStarter {
                 log.log("head unit server started via startservice ($component)")
                 return true
             }
+            val fgErr = fg?.stderr?.ifBlank { fg.stdout }?.take(120)
+            val bgErr = bg?.stderr?.ifBlank { bg.stdout }?.take(120)
+            log.log("candidate $component did not open 5277 (fg=${fg?.exitCode}:$fgErr, bg=${bg?.exitCode}:$bgErr)")
             Log.d(TAG, "candidate $component did not open 5277 (fg=${fg?.exitCode}, bg=${bg?.exitCode})")
         }
         log.log("direct root start did not open port 5277; falling back")
