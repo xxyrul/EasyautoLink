@@ -19,6 +19,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import java.util.regex.Pattern
 
 /**
  * Manages pairing/observing the car's Bluetooth device for background wireless auto-start.
@@ -59,6 +60,12 @@ object CarBluetoothManager {
         }.getOrDefault(false)
     }
 
+    internal fun isUserCancellation(error: String?): Boolean {
+        if (error.isNullOrBlank()) return true
+        val lower = error.lowercase()
+        return "cancel" in lower || "reject" in lower
+    }
+
     /** Launches the system CompanionDeviceManager Bluetooth chooser on Android 12+. */
     fun requestAssociation(
         context: Context,
@@ -75,7 +82,11 @@ object CarBluetoothManager {
             return
         }
         val request = AssociationRequest.Builder()
-            .addDeviceFilter(BluetoothDeviceFilter.Builder().build())
+            .addDeviceFilter(
+                BluetoothDeviceFilter.Builder()
+                    .setNamePattern(Pattern.compile(".+"))
+                    .build(),
+            )
             .build()
         val callback = object : CompanionDeviceManager.Callback() {
             override fun onAssociationPending(intentSender: IntentSender) {

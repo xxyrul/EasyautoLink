@@ -26,7 +26,7 @@ class CarBluetoothReceiver : BroadcastReceiver() {
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         } ?: return
 
-        val address = device.address ?: return
+        val address = runCatching { device.address }.getOrNull() ?: return
         // On Android 12+, let CarBluetoothCompanionService handle CDM-associated devices without duplicating events.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && CarBluetoothManager.isAssociated(context, address)) {
             return

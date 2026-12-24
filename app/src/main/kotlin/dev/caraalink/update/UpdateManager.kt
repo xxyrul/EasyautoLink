@@ -55,16 +55,36 @@ object UpdateManager {
     private val _hasAvailableUpdate = MutableStateFlow(false)
     val hasAvailableUpdate: StateFlow<Boolean> = _hasAvailableUpdate.asStateFlow()
 
+    private val checkRunning = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
     private val pauseRequested = AtomicBoolean(false)
     private val downloadRunning = AtomicBoolean(false)
+    @Volatile private var activeDownloadConnection: HttpURLConnection? = null
 
     private fun logger(context: Context) = DiagnosticLogger(context, "updater")
 
     private fun updatesDir(context: Context): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "updates").apply { mkdirs() }
 
-    private fun partFile(context: Context) = File(updatesDir(context), "update.apk.part")
+    private fun partFile(context: Context, release: ReleaseInfo): File {
+        val safeTag = release.tagName.ifBlank { release.version }.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(updatesDir(context), "update-$safeTag.apk.part")
+    }
+
+    private fun deletePartFiles(context: Context, keep: File? = null) {
+        updatesDir(context)
+            .listFiles { f -> f.isFile && f.name.endsWith(".apk.part") }
+            ?.forEach { file ->
+                if (keep == null || file != keep) {
+                    file.delete()
+                }
+            }
+    }
+
+    private fun abortActiveDownload() {
+        val conn = activeDownloadConnection ?: return
+        Thread({ runCatching { conn.disconnect() } }, "UpdateAbort").apply { isDaemon = true }.start()
+    }
     private fun verifiedApkFile(context: Context) = File(updatesDir(context), "EasyautoLink-update.apk")
 
     fun syncBackgroundSchedule(context: Context) {
@@ -87,7 +107,12 @@ object UpdateManager {
 
     fun checkNow(context: Context, manual: Boolean, onComplete: (() -> Unit)? = null) {
         val appContext = context.applicationContext
-        if (_state.value is UpdateUiState.Downloading || _state.value is UpdateUiState.Verifying) {
+        val current = _state.value
+        if (current is UpdateUiState.Downloading ||
+            current is UpdateUiState.Verifying ||
+            current is UpdateUiState.Installing ||
+            !checkRunning.compareAndSet(false, true)
+        ) {
             onComplete?.invoke()
             return
         }
@@ -140,6 +165,7 @@ object UpdateManager {
                     }
                 }
             } finally {
+                checkRunning.set(false)
                 onComplete?.invoke()
             }
         }, "UpdateCheck").start()
@@ -166,8 +192,11 @@ object UpdateManager {
 
         Thread({
             var conn: HttpURLConnection? = null
+            var downloaded = 0L
+            var totalBytes = release.apkSizeBytes
+            val part = partFile(appContext, release)
             try {
-                val part = partFile(appContext)
+                deletePartFiles(appContext, keep = part)
                 var existing = if (part.exists()) part.length() else 0L
                 val totalKnown = release.apkSizeBytes
 
@@ -180,6 +209,7 @@ object UpdateManager {
                         setRequestProperty("Range", "bytes=$existing-")
                     }
                 }
+                activeDownloadConnection = conn
                 val code = conn.responseCode
                 val append = code == HttpURLConnection.HTTP_PARTIAL
                 if (code != HttpURLConnection.HTTP_OK && !append) {
@@ -194,13 +224,13 @@ object UpdateManager {
                 if (!append) existing = 0L
 
                 val contentLength = conn.contentLengthLong.takeIf { it > 0L } ?: 0L
-                val totalBytes = when {
+                totalBytes = when {
                     append && contentLength > 0L -> existing + contentLength
                     contentLength > 0L -> contentLength
                     else -> totalKnown
                 }
 
-                var downloaded = existing
+                downloaded = existing
                 var lastReportMs = System.currentTimeMillis()
                 var lastReportBytes = downloaded
                 var bytesPerSec = 0L
@@ -275,10 +305,23 @@ object UpdateManager {
                 logger(appContext).log("verified update ${release.tagName} (sha256=${actualSha.take(12)}...)")
                 _state.value = UpdateUiState.ReadyToInstall(release, dest)
             } catch (e: Exception) {
+                if (cancelRequested.get()) {
+                    part.delete()
+                    cancelNotification(appContext, DOWNLOAD_NOTIFICATION_ID)
+                    _state.value = UpdateUiState.Available(release)
+                    return@Thread
+                }
+                if (pauseRequested.get()) {
+                    _state.value = UpdateUiState.Downloading(release, downloaded, totalBytes, 0L, paused = true)
+                    updateDownloadNotification(appContext, release, downloaded, totalBytes, paused = true)
+                    return@Thread
+                }
                 cancelNotification(appContext, DOWNLOAD_NOTIFICATION_ID)
                 logger(appContext).log("download failed: $e")
                 _state.value = UpdateUiState.Error("Download failed: ${e.message ?: "unknown error"}", release)
             } finally {
+                activeDownloadConnection = null
+                runCatching { conn?.disconnect() }
                 downloadRunning.set(false)
             }
         }, "UpdateDownload").start()
@@ -286,13 +329,15 @@ object UpdateManager {
 
     fun pauseDownload() {
         pauseRequested.set(true)
+        abortActiveDownload()
     }
 
     fun cancelDownload(context: Context) {
         val current = _state.value
         cancelRequested.set(true)
+        abortActiveDownload()
         if (!downloadRunning.get()) {
-            partFile(context).delete()
+            deletePartFiles(context)
             verifiedApkFile(context).delete()
             cancelNotification(context, DOWNLOAD_NOTIFICATION_ID)
             if (current is UpdateUiState.Downloading) {
@@ -346,6 +391,8 @@ object UpdateManager {
                 runCatching { session?.abandon() }
                 Log.w(TAG, "PackageInstaller commit failed", e)
                 _state.value = UpdateUiState.Error("Install failed: ${e.message ?: "unknown error"}", release)
+            } finally {
+                runCatching { session?.close() }
             }
         }, "UpdateInstall").start()
         return true

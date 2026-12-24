@@ -17,4 +17,12 @@ class AndroidAutoServerTest {
         assertTrue(AndroidAutoServer.shouldAutoOpen(CarScreen.WAITING, serverRunning = true))
         assertFalse(AndroidAutoServer.shouldAutoOpen(CarScreen.WAITING, serverRunning = false))
     }
+
+    @Test
+    fun activityLaunchabilityChecksExportedAndPermission() {
+        assertTrue(AndroidAutoServer.isActivityLaunchable(exported = true, permission = null) { false })
+        assertFalse(AndroidAutoServer.isActivityLaunchable(exported = false, permission = null) { true })
+        assertFalse(AndroidAutoServer.isActivityLaunchable(exported = true, permission = "com.example.PERM") { false })
+        assertTrue(AndroidAutoServer.isActivityLaunchable(exported = true, permission = "com.example.PERM") { true })
+    }
 }

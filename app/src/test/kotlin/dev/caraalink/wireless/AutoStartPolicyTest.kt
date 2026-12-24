@@ -35,4 +35,15 @@ class AutoStartPolicyTest {
         assertTrue(AutoStartPolicy.shouldScheduleDisconnectStop(true, carBt, carBt, streamingWireless))
         assertFalse(AutoStartPolicy.shouldScheduleDisconnectStop(true, "11:22:33:44:55:66", carBt, streamingWireless))
     }
+
+    @Test
+    fun detectsCompanionDeviceUserCancellationErrors() {
+        assertTrue(CarBluetoothManager.isUserCancellation(null))
+        assertTrue(CarBluetoothManager.isUserCancellation(""))
+        assertTrue(CarBluetoothManager.isUserCancellation("canceled"))
+        assertTrue(CarBluetoothManager.isUserCancellation("user_rejected"))
+        assertTrue(CarBluetoothManager.isUserCancellation("Request Cancelled"))
+        assertFalse(CarBluetoothManager.isUserCancellation("discovery_timeout"))
+        assertFalse(CarBluetoothManager.isUserCancellation("CompanionDeviceManager unavailable"))
+    }
 }

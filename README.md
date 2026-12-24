@@ -26,14 +26,14 @@ EasyautoLink runs on your phone, starts a local Android Auto session, and sends 
 - **Connection health card on Home:** displays live FPS, Mbps bitrate, link type, and session timer while connected.
 - **Android 16 Live Updates:** promoted ongoing notification with `ProgressStyle` stages, compact status bar chips (`Search`, `Pair`, `USB`, `Wi-Fi`, `Tap AA`), and Samsung Now Bar compatibility on One UI 8+.
 - **Background wireless auto-start:** optional car Bluetooth trigger using `CompanionDeviceManager` (Android 12+) or Bluetooth ACL events (Android 10–11) with a 30-second disconnect grace period. USB always takes priority.
-- **Built-in Software Update screen:** checks `xxyrul/EasyautoLink` releases, shows formatted release notes, supports resumable in-app downloads with Wi-Fi-only and beta channel options, and verifies both **SHA-256 checksum** and **APK signing certificate** before installing via `PackageInstaller`.
+- **Built-in Updates screen:** checks `xxyrul/EasyautoLink` releases, shows formatted release notes, supports resumable in-app downloads with Wi-Fi-only and beta channel options, and verifies both **SHA-256 checksum** and **APK signing certificate** before installing via `PackageInstaller`.
 - **Distinct app ID (`io.github.xxyrul.easyautolink`):** installs cleanly alongside the original app.
 
 > **Note if AA Bridge is also installed:** both apps match the same CarbitLink / QDLink USB accessories, so Android will ask which app to open when plugging in. Choose **EasyautoLink** and **Always**, or uninstall the original app.
 
 ## Download
 
-Download `EasyautoLink.apk` from the [latest release](https://github.com/xxyrul/EasyautoLink/releases/latest). Android asks once to allow installs from your browser or file manager. Future updates are handled inside **Settings → Software update**.
+Download `EasyautoLink.apk` from the [latest release](https://github.com/xxyrul/EasyautoLink/releases/latest). Android asks once to allow installs from your browser or file manager. Future updates are handled inside **Settings → Updates**.
 
 ## Compatibility
 

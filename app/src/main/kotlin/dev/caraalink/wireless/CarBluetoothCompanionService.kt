@@ -6,7 +6,9 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import dev.caraalink.connection.ConnectionStateHolder
 import dev.caraalink.service.UsbLinkForegroundService
+import dev.caraalink.settings.AppSettings
 
 /**
  * Android 12+ CompanionDeviceService notified by the OS when the car's Bluetooth appears or disappears.
@@ -42,6 +44,25 @@ class CarBluetoothCompanionService : CompanionDeviceService() {
     }
 
     private fun dispatch(action: String, address: String) {
+        val enabled = AppSettings.btAutoStartEnabled(this)
+        val target = AppSettings.btCarAddress(this)
+        val hasCar = AppSettings.wirelessCar(this) != null
+        val snapshot = ConnectionStateHolder.snapshot
+
+        when (action) {
+            UsbLinkForegroundService.ACTION_BT_CONNECTED -> {
+                if (!AutoStartPolicy.shouldAutoStartWireless(enabled, address, target, hasCar, snapshot)) {
+                    Log.d(TAG, "Ignoring CDM $action for $address (policy denied)")
+                    return
+                }
+            }
+            UsbLinkForegroundService.ACTION_BT_DISCONNECTED -> {
+                if (!AutoStartPolicy.shouldScheduleDisconnectStop(enabled, address, target, snapshot)) {
+                    return
+                }
+            }
+        }
+
         Log.i(TAG, "CDM event $action for $address")
         val intent = Intent(this, UsbLinkForegroundService::class.java)
             .setAction(action)

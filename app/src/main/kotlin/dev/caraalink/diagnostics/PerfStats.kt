@@ -18,29 +18,50 @@ import dev.caraalink.settings.AppSettings
  */
 private class FrameRateCounter {
     private var windowStart = 0L
+    private var lastRecordMs = 0L
     private var count = 0
     private var bytes = 0L
-    @Volatile var fps = 0f
-    @Volatile var kbps = 0f
+    private var fps = 0f
+    private var kbps = 0f
 
     @Synchronized
-    fun record(size: Int) {
-        val now = System.currentTimeMillis()
-        if (windowStart == 0L) windowStart = now
+    fun record(size: Int, nowMs: Long = System.currentTimeMillis()) {
+        if (windowStart == 0L) windowStart = nowMs
+        lastRecordMs = nowMs
         count++
         bytes += size
-        val elapsed = now - windowStart
+        val elapsed = nowMs - windowStart
         if (elapsed >= 1000) {
             fps = count * 1000f / elapsed
             kbps = bytes * 8f / elapsed // bytes/ms * 8 = kbit/s
-            windowStart = now
+            windowStart = nowMs
             count = 0
             bytes = 0
         }
     }
+
+    @Synchronized
+    fun currentFps(nowMs: Long = System.currentTimeMillis()): Float =
+        if (lastRecordMs == 0L || nowMs - lastRecordMs > PerfStats.STALE_MS) 0f else fps
+
+    @Synchronized
+    fun currentKbps(nowMs: Long = System.currentTimeMillis()): Float =
+        if (lastRecordMs == 0L || nowMs - lastRecordMs > PerfStats.STALE_MS) 0f else kbps
+
+    @Synchronized
+    fun reset() {
+        windowStart = 0L
+        lastRecordMs = 0L
+        count = 0
+        bytes = 0L
+        fps = 0f
+        kbps = 0f
+    }
 }
 
 object PerfStats {
+    internal const val STALE_MS = 2_500L
+
     data class VideoStats(val fps: Int, val mbps: Float, val droppedFrames: Long)
 
     private val mirror = FrameRateCounter()
@@ -50,23 +71,35 @@ object PerfStats {
     /** AA frames thrown away because the decoder had no free input buffer. */
     @Volatile var aaDecoderMisses = 0L
 
-    fun recordMirrorFrame(size: Int) = mirror.record(size)
-    fun recordAaFrame(size: Int) = aa.record(size)
+    fun recordMirrorFrame(size: Int, nowMs: Long = System.currentTimeMillis()) = mirror.record(size, nowMs)
+    fun recordAaFrame(size: Int, nowMs: Long = System.currentTimeMillis()) = aa.record(size, nowMs)
+
+    fun reset() {
+        mirror.reset()
+        aa.reset()
+        mirrorFramesDropped = 0L
+        aaReconnects = 0
+        aaDecoderMisses = 0L
+    }
 
     /** Snapshot for the Home screen Connection health card (prefers the outbound mirror stream). */
-    fun currentVideoStats(): VideoStats {
-        val active = if (mirror.fps > 0f) mirror else aa
+    fun currentVideoStats(nowMs: Long = System.currentTimeMillis()): VideoStats {
+        val mirrorFps = mirror.currentFps(nowMs)
+        val activeFps = if (mirrorFps > 0f) mirrorFps else aa.currentFps(nowMs)
+        val activeKbps = if (mirrorFps > 0f) mirror.currentKbps(nowMs) else aa.currentKbps(nowMs)
         return VideoStats(
-            fps = active.fps.toInt(),
-            mbps = active.kbps / 1000f,
+            fps = activeFps.toInt(),
+            mbps = activeKbps / 1000f,
             droppedFrames = mirrorFramesDropped,
         )
     }
 
-    fun summary(): String {
+    fun summary(nowMs: Long = System.currentTimeMillis()): String {
         val parts = mutableListOf<String>()
-        if (mirror.fps > 0) parts += "Mirror ${mirror.fps.toInt()}fps/${mirror.kbps.toInt()}kbps"
-        if (aa.fps > 0) parts += "AA ${aa.fps.toInt()}fps/${aa.kbps.toInt()}kbps"
+        val mirrorFps = mirror.currentFps(nowMs)
+        val aaFps = aa.currentFps(nowMs)
+        if (mirrorFps > 0) parts += "Mirror ${mirrorFps.toInt()}fps/${mirror.currentKbps(nowMs).toInt()}kbps"
+        if (aaFps > 0) parts += "AA ${aaFps.toInt()}fps/${aa.currentKbps(nowMs).toInt()}kbps"
         if (mirrorFramesDropped > 0) parts += "dropped $mirrorFramesDropped"
         if (aaReconnects > 0) parts += "AA reconnects $aaReconnects"
         if (aaDecoderMisses > 0) parts += "AA decoder misses $aaDecoderMisses"

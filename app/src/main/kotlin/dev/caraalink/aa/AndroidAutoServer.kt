@@ -5,8 +5,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import dev.caraalink.R
 import dev.caraalink.link.CarSession
@@ -15,6 +19,7 @@ import dev.caraalink.video.CarScreen
 /** Android Auto's developer head unit server: detection, opening its settings, and the "needs a tap" notification. */
 object AndroidAutoServer {
     const val PORT = 5277
+    private const val TAG = "AndroidAutoServer"
     private const val ANDROID_AUTO_PACKAGE = "com.google.android.projection.gearhead"
     private const val CHANNEL_ID = "aa_needs_tap"
     private const val NOTIFICATION_ID = 3
@@ -25,21 +30,58 @@ object AndroidAutoServer {
     fun shouldAutoOpen(screen: CarScreen, serverRunning: Boolean): Boolean =
         serverRunning && (screen == CarScreen.WAITING || screen == CarScreen.NOT_RESPONDING)
 
-    /** Android Auto's settings deep link first, then its settings activity, launcher, and app info. */
-    fun settingsIntent(context: Context): Intent? = listOfNotNull(
+    internal fun isActivityLaunchable(
+        exported: Boolean,
+        permission: String?,
+        hasPermission: (String) -> Boolean,
+    ): Boolean = exported && (permission == null || hasPermission(permission))
+
+    private fun isLaunchable(context: Context, intent: Intent): Boolean {
+        val pm = context.packageManager
+        val ri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.resolveActivity(intent, 0)
+        }
+        val info = ri?.activityInfo ?: return false
+        return isActivityLaunchable(info.exported, info.permission) { perm ->
+            context.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun candidateSettingsIntents(context: Context): List<Intent> = listOfNotNull(
+        Intent(Intent.ACTION_APPLICATION_PREFERENCES).setPackage(ANDROID_AUTO_PACKAGE),
         Intent("com.google.android.projection.gearhead.SETTINGS").setPackage(ANDROID_AUTO_PACKAGE),
         Intent().setClassName(
             ANDROID_AUTO_PACKAGE,
             "com.google.android.projection.gearhead.companion.settings.DefaultSettingsActivity",
         ),
+        Intent().setClassName(
+            ANDROID_AUTO_PACKAGE,
+            "com.google.android.apps.auto.companion.settings.DefaultSettingsActivity",
+        ),
         context.packageManager.getLaunchIntentForPackage(ANDROID_AUTO_PACKAGE),
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$ANDROID_AUTO_PACKAGE")),
-    ).firstOrNull { it.resolveActivity(context.packageManager) != null }
-        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ).map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    /** First exported & permitted Android Auto settings intent, falling back to launcher and app info. */
+    fun settingsIntent(context: Context): Intent? =
+        candidateSettingsIntents(context).firstOrNull { isLaunchable(context, it) }
 
     fun openSettings(context: Context): Boolean {
-        val intent = settingsIntent(context) ?: return false
-        return runCatching { context.startActivity(intent) }.isSuccess
+        for (intent in candidateSettingsIntents(context).filter { isLaunchable(context, it) }) {
+            try {
+                context.startActivity(intent)
+                return true
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to launch AA settings candidate $intent", e)
+            }
+        }
+        runCatching {
+            Toast.makeText(context, R.string.open_aa_failed, Toast.LENGTH_LONG).show()
+        }
+        return false
     }
 
     fun notifyNeedsTap(context: Context, notResponding: Boolean = false) {

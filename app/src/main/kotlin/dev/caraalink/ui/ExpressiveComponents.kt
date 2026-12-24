@@ -49,6 +49,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -373,7 +374,7 @@ fun ExpressivePrimaryButton(
             .background(if (enabled) containerColor else containerColor.copy(alpha = 0.45f))
             .clickable(
                 interactionSource = interaction,
-                indication = null,
+                indication = ripple(),
                 enabled = enabled,
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

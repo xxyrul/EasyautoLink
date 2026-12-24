@@ -181,13 +181,18 @@ class UsbLinkForegroundService : Service() {
                 val wifiOn = getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled != false
                 if (!wifiOn && allowed) {
                     // Service was started with startForegroundService; satisfy startForeground before stopping.
-                    startForegroundWithMic(wireless = true)
+                    if (ConnectionStateHolder.snapshot.link == CarLink.NONE) {
+                        startForegroundWithMic(wireless = true)
+                    }
                     notifyWifiOffForBt()
-                    stopSelfCleanly()
+                    if (ConnectionStateHolder.snapshot.link == CarLink.NONE) {
+                        stopSelfCleanly()
+                    }
                 } else if (allowed) {
                     beginWireless(target)
                 } else {
-                    if (ConnectionStateHolder.snapshot.link == CarLink.NONE && startForegroundWithMic(wireless = true)) {
+                    if (ConnectionStateHolder.snapshot.link == CarLink.NONE) {
+                        startForegroundWithMic(wireless = true)
                         stopSelfCleanly()
                     }
                 }
@@ -247,6 +252,7 @@ class UsbLinkForegroundService : Service() {
         transportReconnectRunnable = null
         transportReconnectAttempts = 0
         stopping = false
+        dev.caraalink.diagnostics.PerfStats.reset()
         // CRASH SEEN ON REAL HARDWARE (claude/roadmap.md): starting a
         // connectedDevice-typed foreground service throws SecurityException
         // once the accessory's permission grant has lapsed (e.g. it was
@@ -433,6 +439,7 @@ class UsbLinkForegroundService : Service() {
         }
         wirelessLog.log("start wireless: looking for '${target.name}' ${target.address}")
         stopping = false
+        dev.caraalink.diagnostics.PerfStats.reset()
         acquireWakeLock()
         closeWireless(disconnect = false)
         wirelessTarget = target
@@ -686,6 +693,7 @@ class UsbLinkForegroundService : Service() {
         adbProbe?.stop()
         adbProbe = null
         releaseWakeLock()
+        dev.caraalink.diagnostics.PerfStats.reset()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -710,6 +718,7 @@ class UsbLinkForegroundService : Service() {
 
     private fun updateNotification(snapshot: ConnectionSnapshot) {
         maybeScheduleReconnect(snapshot)
+        if (stopping || cleaningUp) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastServerCheckMs >= 2_000L && checkingServer.compareAndSet(false, true)) {
             lastServerCheckMs = now

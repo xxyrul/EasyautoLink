@@ -67,7 +67,7 @@ class DiagnosticLogger(private val context: Context, private val tag: String) {
         dir.listFiles()?.forEach { it.delete() }
         val zip = File(dir, "EasyautoLink-logs-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.zip")
         ZipOutputStream(zip.outputStream()).use { out ->
-            logDir(context).listFiles()?.sortedBy { it.name }?.forEach { f ->
+            logDir(context).listFiles { f -> f.isFile && f.name.endsWith(".log") }?.sortedBy { it.name }?.forEach { f ->
                 out.putNextEntry(ZipEntry(f.name))
                 f.inputStream().use { it.copyTo(out) }
                 out.closeEntry()
@@ -105,6 +105,7 @@ class DiagnosticLogger(private val context: Context, private val tag: String) {
 
     companion object {
         private const val MAX_BYTES_PER_FILE = 4L * 1024 * 1024 // 4 MiB, then roll over
+        internal const val MAX_LOG_FILES = 5
         private val TIMESTAMP_FORMAT = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
 
         // One thread owns the file and callers only enqueue, so the AA receive loop
@@ -125,11 +126,25 @@ class DiagnosticLogger(private val context: Context, private val tag: String) {
             val existing = currentFileRef
             if (existing != null && out != null && bytesWritten <= MAX_BYTES_PER_FILE) return existing
             out?.close()
+            val dir = logDir(context)
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-            val file = File(logDir(context), "caraalink-$stamp.log")
+            val file = File(dir, "caraalink-$stamp.log")
             out = BufferedWriter(FileWriter(file, true))
             bytesWritten = file.length()
+            pruneOldLogs(dir, keepFile = file)
             return file.also { currentFileRef = it }
+        }
+
+        internal fun pruneOldLogs(dir: File, keepFile: File? = null, maxFiles: Int = MAX_LOG_FILES) {
+            val logs = dir.listFiles { f -> f.isFile && f.name.endsWith(".log") } ?: return
+            if (logs.size <= maxFiles) return
+            var remaining = logs.size
+            val sorted = logs.sortedWith(compareBy<File>({ it.lastModified() }, { it.name }))
+            for (file in sorted) {
+                if (remaining <= maxFiles) break
+                if (keepFile != null && file == keepFile) continue
+                if (file.delete()) remaining--
+            }
         }
 
         private fun write(context: Context, timeMs: Long, line: String) = writer.execute {

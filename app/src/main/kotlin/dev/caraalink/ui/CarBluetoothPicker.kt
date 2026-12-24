@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material3.AlertDialog
@@ -41,18 +45,18 @@ class BtPickerController(
 )
 
 /**
- * Provides a Bluetooth car picker using CompanionDeviceManager on Android 12+
- * with a fallback paired-devices dialog for Android 10–11 (or if CDM fails).
+ * Provides a Bluetooth car picker that shows already-paired devices first in a compact,
+ * scrollable dialog, with an optional CompanionDeviceManager nearby scan on Android 12+.
  */
 @Composable
 fun rememberBtPicker(onSelected: (name: String, address: String) -> Unit): BtPickerController {
     val context = LocalContext.current
-    var showFallbackDialog by remember { mutableStateOf(false) }
+    var showPairedDialog by remember { mutableStateOf(false) }
     var pairedDevices by remember { mutableStateOf(emptyList<CarBluetoothManager.PairedBtDevice>()) }
 
-    val openFallback = {
+    val openPairedDialog = {
         pairedDevices = CarBluetoothManager.listPairedDevices(context)
-        showFallbackDialog = true
+        showPairedDialog = true
     }
 
     val cdmLauncher = rememberLauncherForActivityResult(
@@ -73,7 +77,7 @@ fun rememberBtPicker(onSelected: (name: String, address: String) -> Unit): BtPic
         }
     }
 
-    val startPicker = {
+    val startCdmScan = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             CarBluetoothManager.requestAssociation(
                 context = context,
@@ -81,76 +85,116 @@ fun rememberBtPicker(onSelected: (name: String, address: String) -> Unit): BtPic
                     cdmLauncher.launch(IntentSenderRequest.Builder(sender).build())
                 },
                 onError = { err ->
-                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                    openFallback()
+                    if (!CarBluetoothManager.isUserCancellation(err)) {
+                        Toast.makeText(context, R.string.settings_bt_scan_failed, Toast.LENGTH_SHORT).show()
+                        openPairedDialog()
+                    }
                 },
             )
         } else {
-            openFallback()
+            openPairedDialog()
         }
     }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) startPicker() else openFallback()
+    ) {
+        openPairedDialog()
     }
 
     val launch: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !CarBluetoothManager.hasBluetoothConnectPermission(context)) {
             permLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
         } else {
-            startPicker()
+            openPairedDialog()
         }
     }
 
     val dialog: @Composable () -> Unit = {
-        if (showFallbackDialog) {
+        if (showPairedDialog) {
             AlertDialog(
-                onDismissRequest = { showFallbackDialog = false },
+                onDismissRequest = { showPairedDialog = false },
                 title = { Text(stringResource(R.string.settings_bt_pick)) },
                 text = {
-                    if (pairedDevices.isEmpty()) {
+                    Column(Modifier.fillMaxWidth()) {
                         Text(
-                            stringResource(R.string.settings_bt_none),
-                            style = MaterialTheme.typography.bodyMedium,
+                            stringResource(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    R.string.settings_bt_dialog_hint_cdm
+                                } else {
+                                    R.string.settings_bt_dialog_hint
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
-                        Column {
-                            pairedDevices.forEach { device ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            AppSettings.setBtCar(context, device.name, device.address)
-                                            AppSettings.setBtAutoStartEnabled(context, true)
-                                            onSelected(device.name, device.address)
-                                            showFallbackDialog = false
-                                        }
-                                        .padding(vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Bluetooth,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column {
-                                        Text(device.name, style = MaterialTheme.typography.bodyLarge)
-                                        Text(
-                                            device.address,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Spacer(Modifier.height(10.dp))
+                        if (pairedDevices.isEmpty()) {
+                            Text(
+                                stringResource(R.string.settings_bt_none),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                pairedDevices.forEach { device ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val previous = AppSettings.btCarAddress(context)
+                                                if (previous != null && !previous.equals(device.address, ignoreCase = true)) {
+                                                    CarBluetoothManager.stopObserving(context, previous)
+                                                }
+                                                AppSettings.setBtCar(context, device.name, device.address)
+                                                AppSettings.setBtAutoStartEnabled(context, true)
+                                                if (CarBluetoothManager.isAssociated(context, device.address)) {
+                                                    CarBluetoothManager.startObserving(context, device.address)
+                                                }
+                                                onSelected(device.name, device.address)
+                                                showPairedDialog = false
+                                            }
+                                            .padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Bluetooth,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column {
+                                            Text(device.name, style = MaterialTheme.typography.bodyLarge)
+                                            Text(
+                                                device.address,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 },
+                dismissButton = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    {
+                        TextButton(onClick = {
+                            showPairedDialog = false
+                            startCdmScan()
+                        }) {
+                            Text(stringResource(R.string.settings_bt_scan_nearby))
+                        }
+                    }
+                } else {
+                    null
+                },
                 confirmButton = {
-                    TextButton(onClick = { showFallbackDialog = false }) {
+                    TextButton(onClick = { showPairedDialog = false }) {
                         Text(stringResource(R.string.cancel))
                     }
                 },

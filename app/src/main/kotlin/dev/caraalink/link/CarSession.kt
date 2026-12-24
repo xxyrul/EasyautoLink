@@ -111,6 +111,8 @@ class CarSession(
     private fun release() {
         released = true
         aaWatchdog.removeCallbacksAndMessages(null)
+        watchdog.removeCallbacksAndMessages(null)
+        main.removeCallbacksAndMessages(null)
         pollThread?.interrupt()
         pollThread = null
         AndroidAutoServer.cancelNeedsTap(context)
