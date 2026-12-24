@@ -239,9 +239,9 @@
     <string name="setup_perm_bt_title">Bluetooth</string>
     <string name="setup_perm_bt_desc">Detects your car\'s Bluetooth to auto-start wireless Android Auto.</string>
     <string name="setup_perm_shizuku_title">Shizuku</string>
-    <string name="setup_perm_shizuku_desc">1-tap Unrestricted battery setup, plus silent AA server start when running Shizuku in Root mode.</string>
+    <string name="setup_perm_shizuku_desc">Non-root auto-tap for Android Auto\'s server (via Wireless Debugging) and 1-tap Unrestricted battery setup.</string>
     <string name="setup_perm_root_title">Root (Superuser)</string>
-    <string name="setup_perm_root_desc">Starts Android Auto\'s Head Unit Server silently in the background (even while locked).</string>
+    <string name="setup_perm_root_desc">Optional · starts Android Auto\'s Head Unit Server silently in the background (even while locked).</string>
     <string name="setup_perm_optional_tag">Optional</string>
     <string name="setup_perm_allow_one">Allow</string>
     <string name="setup_perm_allowed">Allowed</string>
@@ -259,28 +259,68 @@
     <string name="tile_server_off">AA server off</string>
     <string name="tile_ready">Ready</string>
 
+    <string name="aa_started_via_root">Android Auto server started silently</string>
+    <string name="aa_started_via_shizuku_tap">Android Auto server started via Shizuku</string>
+    <string name="shizuku_tap_dev_mode_required">Turn on Android Auto developer mode first (tap Version 10 times).</string>
+
     <string name="settings_section_smooth">Smooth connection</string>
-    <string name="settings_shizuku_title">Root / Shizuku direct start</string>
-    <string name="settings_shizuku_ready_root">Ready (Root) · silent background server start</string>
-    <string name="settings_shizuku_ready_shell">Ready (Shizuku) · 1-tap Unrestricted battery available</string>
-    <string name="settings_shizuku_perm">Shizuku running · tap to grant permission</string>
-    <string name="settings_shizuku_root_ungranted">Root detected · tap to request Superuser access</string>
-    <string name="settings_shizuku_not_running">Shizuku installed · open Shizuku to start it</string>
-    <string name="settings_shizuku_not_installed">Optional · for rooted phones or Shizuku users</string>
-    <string name="settings_shizuku_dialog_body">On rooted phones (direct Root via Magisk/KernelSU/APatch, or Shizuku in Root mode), EasyautoLink can start Android Auto\'s Head Unit Server silently in the background — even while locked — and whitelist both apps from battery optimization in one tap.</string>
+
+    <!-- Auto-start mode selector -->
+    <string name="settings_autostart_mode_title">AA server auto-start mode</string>
+    <string name="settings_autostart_mode_auto">Automatic (recommended)</string>
+    <string name="settings_autostart_mode_auto_sub">Uses enabled Root or Shizuku auto-tap, else reminder</string>
+    <string name="settings_autostart_mode_shizuku">Shizuku auto-tap (no root)</string>
+    <string name="settings_autostart_mode_shizuku_sub">Uses Wireless Debugging Shizuku only · never uses su</string>
+    <string name="settings_autostart_mode_root">Root direct start (silent)</string>
+    <string name="settings_autostart_mode_root_sub">Starts server silently via su even while locked</string>
+    <string name="settings_autostart_mode_manual">Manual / reminder only</string>
+    <string name="settings_autostart_mode_manual_sub">No shell or root automation · notification reminder only</string>
+
+    <!-- Dedicated Shizuku (no root) options -->
+    <string name="settings_shizuku_title">Shizuku (no root)</string>
+    <string name="settings_shizuku_ready_root">Ready (Root mode) · silent server start &amp; auto-tap</string>
+    <string name="settings_shizuku_ready_shell">Ready (Wireless Debugging) · auto-tap &amp; battery whitelist</string>
+    <string name="settings_shizuku_perm">Running · tap to grant Shizuku permission</string>
+    <string name="settings_shizuku_not_running">Installed · open Shizuku to start Wireless Debugging</string>
+    <string name="settings_shizuku_not_installed">Not installed · optional non-root automation</string>
+    <string name="settings_shizuku_dialog_body">Shizuku works without root (via Android Wireless Debugging) and without any Accessibility Service, so Play Protect and banking apps stay unaffected.</string>
+    <string name="settings_shizuku_auto_tap_toggle">Auto-tap Start head unit server</string>
+    <string name="settings_shizuku_auto_tap_sub">Opens Android Auto and taps ⋮ → Start head unit server automatically</string>
+    <string name="settings_shizuku_queue_unlock_toggle">Auto-run when phone unlocks</string>
+    <string name="settings_shizuku_queue_unlock_sub">If locked when car connects or after reboot, runs as soon as you unlock</string>
+    <string name="settings_shizuku_return_toggle">Return automatically after starting</string>
+    <string name="settings_shizuku_return_sub">Presses Back once the Android Auto server is running</string>
     <string name="settings_shizuku_grant">Grant Shizuku</string>
-    <string name="settings_shizuku_request_root">Request Root (su) access</string>
     <string name="settings_shizuku_open">Open Shizuku</string>
+    <string name="settings_shizuku_refresh">Refresh status</string>
     <string name="settings_shizuku_one_tap">Set Unrestricted battery (1-tap)</string>
-    <string name="settings_shizuku_test">Try start AA server now</string>
-    <string name="settings_shizuku_enable_toggle">Try Root / Shizuku first</string>
+    <string name="settings_shizuku_test_tap">Test Shizuku auto-tap now</string>
+
+    <!-- Dedicated Root (su) options -->
+    <string name="settings_root_title">Root (su) direct start</string>
+    <string name="settings_root_sub_off">Off · optional silent background start</string>
+    <string name="settings_root_sub_ready">On · granted and ready (works while locked)</string>
+    <string name="settings_root_sub_ungranted">On · tap to grant Superuser access</string>
+    <string name="settings_root_sub_unavailable">Root binary not detected on this device</string>
+    <string name="settings_root_dialog_body">Optional silent server start for rooted phones (KernelSU Next, Magisk, APatch). When off, EasyautoLink never runs su.</string>
+    <string name="settings_root_enable_toggle">Enable Root (su) direct start</string>
+    <string name="settings_root_enable_sub">Starts DeveloperHeadUnitNetworkService silently even while locked</string>
+    <string name="settings_shizuku_request_root">Request / verify Root (su) access</string>
+    <string name="settings_root_test">Test silent root start now</string>
+
+    <!-- Samsung Modes & Routines+ Touch Macro helper -->
+    <string name="settings_samsung_routines_title">Samsung Routines+ macro</string>
+    <string name="settings_samsung_routines_sub">No-root touch macro via Samsung Good Lock</string>
+    <string name="settings_samsung_routines_body">Use Samsung\'s built-in Good Lock → Routines+ module to automate the 2 taps without root or any third-party Accessibility Service:\n\n1. Install Good Lock → Routines+ from Galaxy Store.\n2. Create a Routine: If Bluetooth connects to your car → Then Open Android Auto → Touch Macro.\n3. Record: tap ⋮ → Start head unit server → Back.</string>
+    <string name="settings_samsung_open_routines">Open Modes &amp; Routines</string>
+    <string name="settings_samsung_open_goodlock">Open Good Lock</string>
 
     <string name="settings_boot_check_title">Check AA server after reboot</string>
-    <string name="settings_boot_check_sub">Auto-starts (Root) or reminds you after phone restarts</string>
+    <string name="settings_boot_check_sub">Auto-starts (Root / Shizuku on unlock) or reminds you after restart</string>
     <string name="settings_bt_keep_alive_title">Keep wireless on brief BT drop</string>
     <string name="settings_bt_keep_alive_sub">Don\'t stop an active drive if Bluetooth blips briefly</string>
     <string name="settings_aa_battery_title">Android Auto battery</string>
-    <string name="settings_aa_battery_sub">Set Android Auto to Unrestricted to prevent screen-off drops</string>
+    <string name="settings_aa_battery_sub">Set Android Auto to Unrestricted so the server stays running between drives</string>
     <string name="settings_reset_profile_title">Reset AA car profile</string>
     <string name="settings_reset_profile_sub">Fixes stuck \"waiting for stream\" without wiping Android Auto</string>
     <string name="settings_reset_profile_confirm">This gives EasyautoLink a fresh vehicle ID so Android Auto recreates its car profile on the next connection. None of your apps or saved cars are erased.</string>

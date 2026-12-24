@@ -3,16 +3,25 @@ package dev.caraalink.aa
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import dev.caraalink.R
 import dev.caraalink.diagnostics.DiagnosticLogger
 import dev.caraalink.settings.AppSettings
+import dev.caraalink.settings.AppSettings.HeadUnitStartMode
+import dev.caraalink.shizuku.ShizukuClient
 import dev.caraalink.shizuku.ShizukuHeadUnitStarter
+import dev.caraalink.shizuku.ShizukuUiAutoStarter
+import dev.caraalink.shizuku.UiAutoTapResult
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -20,16 +29,22 @@ import java.util.concurrent.atomic.AtomicBoolean
  * cleanly without any Accessibility permission (Play Protect & banking-app safe):
  *
  * 1. Already running -> no-op.
- * 2. Root / Shizuku direct start (if enabled & authorized) -> silent background start even while locked.
- * 3. Fallback -> posts a 1-tap notification (or opens Android Auto Settings on explicit tap).
+ * 2. Optional Root direct start (only when explicitly enabled or Root-Shizuku is active) ->
+ *    silent background start even while locked.
+ * 3. Optional non-root Shizuku auto-tap (`uiautomator` + `input tap` via Wireless Debugging) ->
+ *    runs immediately if unlocked, or queues for the next phone unlock (`ACTION_USER_PRESENT`).
+ * 4. Fallback -> opens Android Auto Settings on explicit tap, or posts a 1-tap notification.
  */
 object HeadUnitAutoStarter {
 
-    enum class Trigger { CAR_WAITING, BOOT, TILE, MANUAL }
+    enum class Trigger { CAR_WAITING, BOOT, TILE, MANUAL, UNLOCK_QUEUED }
 
     enum class Outcome {
         ALREADY_RUNNING,
         STARTED_VIA_SHIZUKU,
+        STARTED_VIA_AUTO_TAP,
+        QUEUED_FOR_UNLOCK,
+        DEV_MODE_REQUIRED,
         NOTIFIED_MANUAL,
         COOLDOWN_SKIPPED,
     }
@@ -38,9 +53,15 @@ object HeadUnitAutoStarter {
     private const val BOOT_CHANNEL_ID = "aa_boot_reminder"
     private const val BOOT_NOTIFICATION_ID = 14
     private const val AUTO_ATTEMPT_COOLDOWN_MS = 20_000L
+    private const val UNLOCK_QUEUE_TTL_MS = 3L * 60L * 1000L
 
     private val running = AtomicBoolean(false)
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var lastAutoAttemptMs = 0L
+
+    private val unlockLock = Any()
+    private var unlockReceiver: BroadcastReceiver? = null
+    private var unlockExpireRunnable: Runnable? = null
 
     /**
      * Called from [dev.caraalink.link.CarSession] when a car connects and port 5277 isn't listening.
@@ -57,9 +78,20 @@ object HeadUnitAutoStarter {
     fun ensureServerRunning(context: Context, trigger: Trigger): Outcome {
         val appContext = context.applicationContext
         if (AndroidAutoServer.isRunning()) {
+            cancelPendingUnlock(appContext)
             AndroidAutoServer.cancelNeedsTap(appContext)
             cancelBootReminder(appContext)
             return Outcome.ALREADY_RUNNING
+        }
+
+        val mode = AppSettings.headUnitStartMode(appContext)
+        if (mode == HeadUnitStartMode.MANUAL) {
+            if (trigger == Trigger.MANUAL || trigger == Trigger.TILE) {
+                openSettingsOnMain(context)
+            } else {
+                postFallbackNotification(appContext, trigger)
+            }
+            return Outcome.NOTIFIED_MANUAL
         }
 
         val now = SystemClock.elapsedRealtime()
@@ -77,18 +109,70 @@ object HeadUnitAutoStarter {
         try {
             lastAutoAttemptMs = now
             val log = DiagnosticLogger(appContext, "aa")
+            val plan = HeadUnitStartPolicy.buildPlan(
+                mode = mode,
+                rootEnabled = AppSettings.rootDirectStartEnabled(appContext),
+                shizukuIsRoot = ShizukuClient.isRunningAsRoot(),
+                shizukuAutoTapEnabled = AppSettings.shizukuAutoTapEnabled(appContext),
+            )
 
-            // Root / Shizuku direct start (works silently even when screen is locked)
-            if (AppSettings.shizukuDirectStartEnabled(appContext)) {
-                if (ShizukuHeadUnitStarter.tryStartHeadUnitServer(appContext)) {
-                    log.log("HeadUnitAutoStarter($trigger): started via Shizuku/root")
+            // 1. Optional Root / Root-Shizuku silent start (works even when screen is locked).
+            if (plan.tryRoot) {
+                if (ShizukuHeadUnitStarter.tryStartHeadUnitServer(appContext, allowSu = plan.allowSu)) {
+                    log.log("HeadUnitAutoStarter($trigger): started via root")
+                    cancelPendingUnlock(appContext)
                     AndroidAutoServer.cancelNeedsTap(appContext)
                     cancelBootReminder(appContext)
                     return Outcome.STARTED_VIA_SHIZUKU
                 }
             }
 
-            // Fallback: open AA Settings on explicit tap, or post 1-tap reminder notification
+            // 2. Optional non-root Shizuku UI auto-tap (`uiautomator` + `input tap`).
+            if (plan.tryShizukuAutoTap && ShizukuClient.isReady()) {
+                when (val res = ShizukuUiAutoStarter.tryAutoTapStart(context)) {
+                    UiAutoTapResult.STARTED -> {
+                        log.log("HeadUnitAutoStarter($trigger): started via Shizuku auto-tap")
+                        cancelPendingUnlock(appContext)
+                        AndroidAutoServer.cancelNeedsTap(appContext)
+                        cancelBootReminder(appContext)
+                        return Outcome.STARTED_VIA_AUTO_TAP
+                    }
+                    UiAutoTapResult.ALREADY_RUNNING -> {
+                        cancelPendingUnlock(appContext)
+                        AndroidAutoServer.cancelNeedsTap(appContext)
+                        cancelBootReminder(appContext)
+                        return Outcome.ALREADY_RUNNING
+                    }
+                    UiAutoTapResult.NEEDS_UNLOCK -> {
+                        log.log("HeadUnitAutoStarter($trigger): phone locked; queueing Shizuku auto-tap for unlock")
+                        if (AppSettings.shizukuQueueOnUnlock(appContext)) {
+                            armUnlockAutoTap(appContext)
+                            postFallbackNotification(appContext, trigger)
+                            return Outcome.QUEUED_FOR_UNLOCK
+                        }
+                    }
+                    UiAutoTapResult.DEV_MODE_REQUIRED -> {
+                        log.log("HeadUnitAutoStarter($trigger): Android Auto developer mode not enabled yet")
+                        if (trigger == Trigger.MANUAL || trigger == Trigger.TILE) {
+                            main.post {
+                                runCatching {
+                                    Toast.makeText(
+                                        appContext,
+                                        R.string.shizuku_tap_dev_mode_required,
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                        }
+                        return Outcome.DEV_MODE_REQUIRED
+                    }
+                    UiAutoTapResult.SHIZUKU_NOT_READY, UiAutoTapResult.FAILED -> {
+                        log.log("HeadUnitAutoStarter($trigger): Shizuku auto-tap result=$res; falling back")
+                    }
+                }
+            }
+
+            // 3. Fallback: open AA Settings on explicit tap, or post 1-tap reminder notification.
             if (trigger == Trigger.MANUAL || trigger == Trigger.TILE) {
                 openSettingsOnMain(context)
             } else {
@@ -100,11 +184,87 @@ object HeadUnitAutoStarter {
         }
     }
 
+    /** Direct non-root Shizuku auto-tap test invoked from Settings → Shizuku. */
+    fun runShizukuAutoTapNow(context: Context): UiAutoTapResult {
+        val appContext = context.applicationContext
+        if (AndroidAutoServer.isRunning()) {
+            AndroidAutoServer.cancelNeedsTap(appContext)
+            cancelBootReminder(appContext)
+            return UiAutoTapResult.ALREADY_RUNNING
+        }
+        val res = ShizukuUiAutoStarter.tryAutoTapStart(context)
+        if (res == UiAutoTapResult.STARTED || res == UiAutoTapResult.ALREADY_RUNNING) {
+            cancelPendingUnlock(appContext)
+            AndroidAutoServer.cancelNeedsTap(appContext)
+            cancelBootReminder(appContext)
+        }
+        return res
+    }
+
+    /** Direct silent Root (`su` / Root-Shizuku) test invoked from Settings → Root. */
+    fun runRootDirectStartNow(context: Context): Boolean {
+        val appContext = context.applicationContext
+        if (AndroidAutoServer.isRunning()) {
+            AndroidAutoServer.cancelNeedsTap(appContext)
+            cancelBootReminder(appContext)
+            return true
+        }
+        val ok = ShizukuHeadUnitStarter.tryStartHeadUnitServer(appContext, allowSu = true)
+        if (ok) {
+            cancelPendingUnlock(appContext)
+            AndroidAutoServer.cancelNeedsTap(appContext)
+            cancelBootReminder(appContext)
+        }
+        return ok
+    }
+
+    private fun armUnlockAutoTap(appContext: Context) {
+        synchronized(unlockLock) {
+            if (unlockReceiver != null) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent?) {
+                    if (intent?.action != Intent.ACTION_USER_PRESENT) return
+                    cancelPendingUnlock(appContext)
+                    Thread({
+                        // Give keyguard dismissal a beat before dumping UI hierarchy.
+                        runCatching { Thread.sleep(500L) }
+                        ensureServerRunning(appContext, Trigger.UNLOCK_QUEUED)
+                    }, "AA-unlock-auto-tap").start()
+                }
+            }
+            val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                } else {
+                    @Suppress("UnspecifiedRegisterReceiverFlag")
+                    appContext.registerReceiver(receiver, filter)
+                }
+                unlockReceiver = receiver
+                val expire = Runnable { cancelPendingUnlock(appContext) }
+                unlockExpireRunnable = expire
+                main.postDelayed(expire, UNLOCK_QUEUE_TTL_MS)
+            }.onFailure {
+                Log.w(TAG, "Failed to register ACTION_USER_PRESENT receiver", it)
+            }
+        }
+    }
+
+    fun cancelPendingUnlock(context: Context) {
+        val appContext = context.applicationContext
+        synchronized(unlockLock) {
+            unlockExpireRunnable?.let { main.removeCallbacks(it) }
+            unlockExpireRunnable = null
+            unlockReceiver?.let { r -> runCatching { appContext.unregisterReceiver(r) } }
+            unlockReceiver = null
+        }
+    }
+
     private fun openSettingsOnMain(context: Context) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             AndroidAutoServer.openSettings(context)
         } else {
-            Handler(Looper.getMainLooper()).post { AndroidAutoServer.openSettings(context) }
+            main.post { AndroidAutoServer.openSettings(context) }
         }
     }
 

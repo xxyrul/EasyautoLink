@@ -20,6 +20,7 @@ object AppSettings {
     enum class ThemeMode { SYSTEM, LIGHT, DARK, AMOLED }
     enum class NightModePreference { AUTO, DAY, NIGHT }
     enum class UpdateFrequency { DAILY, WEEKLY, OFF }
+    enum class HeadUnitStartMode { AUTO, SHIZUKU_AUTO_TAP, ROOT_DIRECT, MANUAL }
 
     private fun prefs(context: Context) =
         PreferenceManager.getDefaultSharedPreferences(context)
@@ -340,10 +341,72 @@ object AppSettings {
     fun setBootServerCheckEnabled(context: Context, enabled: Boolean) =
         prefs(context).edit().putBoolean("boot_server_check_enabled", enabled).apply()
 
-    /** Whether to try Shizuku / root direct server start before posting a manual notification. */
+    /** How EasyautoLink tries to start Android Auto's Head Unit Server when port 5277 is down. */
+    fun headUnitStartMode(context: Context): HeadUnitStartMode =
+        when (prefs(context).getString("aa_head_unit_start_mode", null)) {
+            "shizuku_auto_tap" -> HeadUnitStartMode.SHIZUKU_AUTO_TAP
+            "root_direct" -> HeadUnitStartMode.ROOT_DIRECT
+            "manual" -> HeadUnitStartMode.MANUAL
+            "auto" -> HeadUnitStartMode.AUTO
+            else -> if (prefs(context).getBoolean("shizuku_direct_start_enabled", true)) {
+                HeadUnitStartMode.AUTO
+            } else {
+                HeadUnitStartMode.MANUAL
+            }
+        }
+
+    fun setHeadUnitStartMode(context: Context, mode: HeadUnitStartMode) = prefs(context).edit()
+        .putString(
+            "aa_head_unit_start_mode",
+            when (mode) {
+                HeadUnitStartMode.AUTO -> "auto"
+                HeadUnitStartMode.SHIZUKU_AUTO_TAP -> "shizuku_auto_tap"
+                HeadUnitStartMode.ROOT_DIRECT -> "root_direct"
+                HeadUnitStartMode.MANUAL -> "manual"
+            },
+        )
+        .putBoolean("shizuku_direct_start_enabled", mode != HeadUnitStartMode.MANUAL)
+        .apply()
+
+    /** Non-root Shizuku UI auto-tap (`uiautomator` + `input tap`) enabled. */
+    fun shizukuAutoTapEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("shizuku_auto_tap_enabled", true)
+
+    fun setShizukuAutoTapEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("shizuku_auto_tap_enabled", enabled).apply()
+
+    /** Queue Shizuku auto-tap for the moment the user unlocks the phone (up to 3 minutes). */
+    fun shizukuQueueOnUnlock(context: Context): Boolean =
+        prefs(context).getBoolean("shizuku_queue_on_unlock", true)
+
+    fun setShizukuQueueOnUnlock(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("shizuku_queue_on_unlock", enabled).apply()
+
+    /** Press Back automatically after Shizuku auto-tap confirms port 5277 is listening. */
+    fun shizukuReturnAfterStart(context: Context): Boolean =
+        prefs(context).getBoolean("shizuku_return_after_start", true)
+
+    fun setShizukuReturnAfterStart(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("shizuku_return_after_start", enabled).apply()
+
+    /** Explicit opt-in for running `su` to start DeveloperHeadUnitNetworkService silently. */
+    fun rootDirectStartEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("root_direct_start_enabled", false)
+
+    fun setRootDirectStartEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean("root_direct_start_enabled", enabled).apply()
+
+    /** Remembers that the user explicitly granted Root (su) once so cold starts can re-verify `su`. */
+    fun rootAutoStartAuthorized(context: Context): Boolean =
+        prefs(context).getBoolean("root_auto_start_authorized", false)
+
+    fun setRootAutoStartAuthorized(context: Context, authorized: Boolean) =
+        prefs(context).edit().putBoolean("root_auto_start_authorized", authorized).apply()
+
+    /** Compatibility helper: true whenever any automatic head-unit start mode is active. */
     fun shizukuDirectStartEnabled(context: Context): Boolean =
-        prefs(context).getBoolean("shizuku_direct_start_enabled", true)
+        headUnitStartMode(context) != HeadUnitStartMode.MANUAL
 
     fun setShizukuDirectStartEnabled(context: Context, enabled: Boolean) =
-        prefs(context).edit().putBoolean("shizuku_direct_start_enabled", enabled).apply()
+        setHeadUnitStartMode(context, if (enabled) HeadUnitStartMode.AUTO else HeadUnitStartMode.MANUAL)
 }

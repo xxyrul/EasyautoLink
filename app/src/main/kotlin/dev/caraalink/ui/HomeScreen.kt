@@ -504,15 +504,22 @@ private fun HomePrimaryActions(
                 text = if (openingAa) stringResource(R.string.car_starting) else stringResource(R.string.open_aa),
                 onClick = {
                     if (openingAa) return@ExpressiveAmberButton
-                    if (AppSettings.shizukuDirectStartEnabled(context)) {
+                    if (AppSettings.headUnitStartMode(context) != AppSettings.HeadUnitStartMode.MANUAL) {
                         openingAa = true
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) {
+                                val outcome = withContext(Dispatchers.IO) {
                                     dev.caraalink.aa.HeadUnitAutoStarter.ensureServerRunning(
                                         context,
                                         dev.caraalink.aa.HeadUnitAutoStarter.Trigger.MANUAL,
                                     )
+                                }
+                                when (outcome) {
+                                    dev.caraalink.aa.HeadUnitAutoStarter.Outcome.STARTED_VIA_SHIZUKU ->
+                                        Toast.makeText(context, R.string.aa_started_via_root, Toast.LENGTH_SHORT).show()
+                                    dev.caraalink.aa.HeadUnitAutoStarter.Outcome.STARTED_VIA_AUTO_TAP ->
+                                        Toast.makeText(context, R.string.aa_started_via_shizuku_tap, Toast.LENGTH_SHORT).show()
+                                    else -> Unit
                                 }
                             } finally {
                                 openingAa = false

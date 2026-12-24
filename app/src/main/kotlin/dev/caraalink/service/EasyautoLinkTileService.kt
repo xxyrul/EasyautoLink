@@ -71,6 +71,7 @@ class EasyautoLinkTileService : TileService() {
                         HeadUnitAutoStarter.Trigger.TILE,
                     )
                     if (outcome == HeadUnitAutoStarter.Outcome.STARTED_VIA_SHIZUKU ||
+                        outcome == HeadUnitAutoStarter.Outcome.STARTED_VIA_AUTO_TAP ||
                         outcome == HeadUnitAutoStarter.Outcome.ALREADY_RUNNING
                     ) {
                         serverUp = true

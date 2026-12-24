@@ -1,4 +1,4 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+﻿import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.xxyrul.easyautolink"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
-        versionName = "2.1.2"
+        versionCode = 14
+        versionName = "2.1.3"
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
     }
 

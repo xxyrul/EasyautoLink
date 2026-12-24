@@ -284,6 +284,10 @@ fun SetupScreen(
                             onAllow = {
                                 scope.launch {
                                     val next = withContext(Dispatchers.IO) { ShizukuClient.requestOrVerifyRootAccess() }
+                                    if (next == RootStatus.GRANTED) {
+                                        AppSettings.setRootAutoStartAuthorized(context, true)
+                                        AppSettings.setRootDirectStartEnabled(context, true)
+                                    }
                                     val msg = if (next == RootStatus.GRANTED) {
                                         "Root access granted"
                                     } else {
@@ -340,12 +344,16 @@ fun SetupScreen(
                     MenuHint(stringResource(R.string.menu_start_server))
                     Spacer(Modifier.height(14.dp))
                     ExpressivePrimaryButton(stringResource(R.string.open_aa), {
-                        Thread({
-                            HeadUnitAutoStarter.ensureServerRunning(
-                                context.applicationContext,
-                                HeadUnitAutoStarter.Trigger.MANUAL,
-                            )
-                        }, "SetupAutoStart").start()
+                        if (AppSettings.headUnitStartMode(context) != AppSettings.HeadUnitStartMode.MANUAL) {
+                            Thread({
+                                HeadUnitAutoStarter.ensureServerRunning(
+                                    context,
+                                    HeadUnitAutoStarter.Trigger.MANUAL,
+                                )
+                            }, "SetupAutoStart").start()
+                        } else {
+                            AndroidAutoServer.openSettings(context)
+                        }
                     })
                 }
             }

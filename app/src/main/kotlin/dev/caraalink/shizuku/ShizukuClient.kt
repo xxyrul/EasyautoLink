@@ -258,6 +258,20 @@ object ShizukuClient {
     fun isRootGranted(): Boolean = _rootStatus.value == RootStatus.GRANTED
 
     /**
+     * Cold-start / post-reboot root check: only executes `su -c id` when the user has previously
+     * authorized root access (or explicitly chosen Root mode), so non-root users never trigger `su`.
+     */
+    fun ensureRootVerifiedIfAuthorized(context: Context): Boolean {
+        if (isRootGranted()) return true
+        val mode = dev.caraalink.settings.AppSettings.headUnitStartMode(context)
+        val allowed = mode == dev.caraalink.settings.AppSettings.HeadUnitStartMode.ROOT_DIRECT ||
+            (dev.caraalink.settings.AppSettings.rootDirectStartEnabled(context) &&
+                dev.caraalink.settings.AppSettings.rootAutoStartAuthorized(context))
+        if (!allowed) return false
+        return requestOrVerifyRootAccess(timeoutMs = 5_000L) == RootStatus.GRANTED
+    }
+
+    /**
      * Runs `su -c id` off the main thread. On Magisk this triggers the Superuser grant dialog;
      * on KernelSU / APatch it succeeds once EasyautoLink is granted in the root manager.
      */

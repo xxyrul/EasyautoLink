@@ -36,39 +36,47 @@ object ShizukuHeadUnitStarter {
         return found.toList()
     }
 
+    /** Pure command builder for unit tests: includes `--user 0` for root `am` calls on Android 13+. */
+    internal fun buildStartCommands(component: String): Pair<List<String>, List<String>> =
+        listOf("am", "start-foreground-service", "--user", "0", "-n", component) to
+            listOf("am", "startservice", "--user", "0", "-n", component)
+
     /**
-     * Attempts to start Android Auto's head unit server directly via Shizuku or `su`.
+     * Attempts to start Android Auto's unexported head unit server directly via root (`uid 0`
+     * Shizuku or `su`). Never invokes `su` unless [allowSu] is true.
      * Returns true only when `127.0.0.1:5277` is confirmed listening.
      */
-    fun tryStartHeadUnitServer(context: Context): Boolean {
+    fun tryStartHeadUnitServer(context: Context, allowSu: Boolean = true): Boolean {
         if (AndroidAutoServer.isRunning()) return true
         val log = DiagnosticLogger(context, "shizuku")
 
         val runCmd: (List<String>) -> ShellResult? = when {
             ShizukuClient.isRunningAsRoot() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
-            ShizukuClient.isRootGranted() -> { args -> ShizukuClient.execRoot(args.joinToString(" ")) }
-            ShizukuClient.isReady() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
+            allowSu && ShizukuClient.ensureRootVerifiedIfAuthorized(context) -> { args ->
+                ShizukuClient.execRoot(args.joinToString(" "))
+            }
             else -> return false
         }
 
         val dump = runCmd(listOf("dumpsys", "package", AndroidAutoServer.ANDROID_AUTO_PACKAGE))
         val components = discoverCandidateComponents(dump?.stdout.orEmpty())
-        log.log("trying direct head unit server start (${components.size} candidates)")
+        log.log("trying direct root head unit server start (${components.size} candidates)")
 
         for (component in components) {
-            val fg = runCmd(listOf("am", "start-foreground-service", "-n", component))
+            val (fgArgs, bgArgs) = buildStartCommands(component)
+            val fg = runCmd(fgArgs)
             if (!commandFailed(fg) && waitForPort5277()) {
                 log.log("head unit server started via start-foreground-service ($component)")
                 return true
             }
-            val bg = runCmd(listOf("am", "startservice", "-n", component))
+            val bg = runCmd(bgArgs)
             if (!commandFailed(bg) && waitForPort5277()) {
                 log.log("head unit server started via startservice ($component)")
                 return true
             }
             Log.d(TAG, "candidate $component did not open 5277 (fg=${fg?.exitCode}, bg=${bg?.exitCode})")
         }
-        log.log("direct start did not open port 5277; falling back")
+        log.log("direct root start did not open port 5277; falling back")
         return false
     }
 
@@ -82,11 +90,11 @@ object ShizukuHeadUnitStarter {
      * One-tap Root / Shizuku battery helper: whitelists EasyautoLink and Android Auto from Android
      * Doze / battery optimization so drives never drop when the screen locks.
      */
-    fun grantBatteryWhitelist(context: Context): Boolean {
+    fun grantBatteryWhitelist(context: Context, allowSu: Boolean = true): Boolean {
         val log = DiagnosticLogger(context, "shizuku")
         val runCmd: (List<String>) -> ShellResult? = when {
             ShizukuClient.isReady() -> { args -> ShizukuClient.exec(*args.toTypedArray()) }
-            ShizukuClient.isRootGranted() || ShizukuClient.isRootBinaryAvailable() -> { args ->
+            allowSu && (ShizukuClient.isRootGranted() || ShizukuClient.isRootBinaryAvailable()) -> { args ->
                 ShizukuClient.execRoot(args.joinToString(" "))
             }
             else -> return false
